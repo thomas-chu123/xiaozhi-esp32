@@ -1,0 +1,14 @@
+{
+    "type": "xiao-esp32s3-plus-114",
+    "manufacturer": "seeed",
+    "target": "esp32s3",
+    "builds": [
+        {
+            "name": "xiao-esp32s3-plus-114",
+            "sdkconfig_append": [
+                "CONFIG_BOARD_TYPE_SEEED_XIAO_ESP32S3_PLUS_114=y",
+                "CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y"
+            ]
+        }
+    ]
+}
