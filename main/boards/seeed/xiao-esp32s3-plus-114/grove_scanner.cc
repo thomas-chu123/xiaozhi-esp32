@@ -67,8 +67,61 @@ ToolResult QueryClimate(const PropertyList&) {
     return std::string(result);
 }
 
+std::atomic<int> infrared{-1};
+
+// Cubic fit to Seeed MeasureTemperature's OTP-538U response (amplified mV).
+float SignalMv(float ambient, float target) {
+    const float x = ambient - 25;
+    const float d = target - ambient;
+    return d * (3.667965f + 0.0347893f * x + 0.00011956f * x * x +
+                d * (0.0153611f + 0.00010081f * x + 0.000027278f * d));
+}
+
+int DecodeInfrared(const uint8_t* frame) {
+    if (frame[0] != 0xA2)
+        return -1;
+    constexpr float mv_per_count = 3300.0f / (16 * 1023);
+    const float sur = ((frame[1] << 8) | frame[2]) * mv_per_count;
+    const float obj = ((frame[3] << 8) | frame[4]) * mv_per_count;
+    if (sur <= 0 || sur >= 1100 || obj <= 0 || obj >= 1100)
+        return -1;
+    // NTC divider, 2.5 V supply and 2 MOhm series resistor. 5 C steps from 0 to 60 C.
+    constexpr int ohms[] = {318300, 249100, 196300, 155700, 124400, 100000, 80830,
+                            65720,  53730,  44180,  36500,  30311,  25290};
+    const float resistance = 2000000.0f * sur / (2500 - sur);
+    if (resistance > ohms[0] || resistance < ohms[12])
+        return -1;
+    int i = 0;
+    while (i < 11 && resistance < ohms[i + 1])
+        ++i;
+    const float ambient = 5 * (i + (ohms[i] - resistance) / (ohms[i] - ohms[i + 1]));
+    constexpr float zero_mv = 500.0f;  // Replace with measured equal-temperature baseline.
+    const float signal = obj - zero_mv;
+    float low = -10, high = 100;
+    if (signal < SignalMv(ambient, low) || signal > SignalMv(ambient, high))
+        return -1;
+    for (int step = 0; step < 14; ++step) {
+        const float mid = (low + high) / 2;
+        if (SignalMv(ambient, mid) < signal)
+            low = mid;
+        else
+            high = mid;
+    }
+    return (static_cast<int>(ambient * 10 + 0.5f) << 16) | static_cast<int>((low + 10) * 10 + 0.5f);
+}
+
+ToolResult QueryInfrared(const PropertyList&) {
+    const int v = infrared.load();
+    if (v < 0)
+        return std::unexpected("紅外線讀值無效，請檢查 A2 接線與量測範圍。");
+    char result[128];
+    std::snprintf(result, sizeof(result), "未校正估算：物體表面 %.1f °C，感測器周圍 %.1f °C",
+                  ((v & 65535) - 100) / 10.0, (v >> 16) / 10.0);
+    return std::string(result);
+}
+
 void ReadSeeeduino() {
-    uint8_t data[9] = {};
+    uint8_t data[14] = {};
     auto err = i2c_master_probe(bus, seeeduino_address, 30);
     if (err == ESP_OK) {
         err = i2c_master_receive(seeeduino, data, sizeof(data), 30);
@@ -76,6 +129,7 @@ void ReadSeeeduino() {
     const int a0 = (data[1] << 8) | data[2];
     static bool failed = false;
     if (err != ESP_OK || data[0] > 1 || a0 > 1023) {
+        infrared.store(-1);
         climate.store(-1);
         sample.store(-1);
         if (!failed) {
@@ -87,6 +141,14 @@ void ReadSeeeduino() {
     }
     failed = false;
     sample.store((data[0] << 16) | a0);
+    const int ir = DecodeInfrared(data + 9);
+    infrared.store(ir);
+    if (ir >= 0) {
+        ESP_LOGI(tag, "IR estimate: object=%.1f C ambient=%.1f C", ((ir & 65535) - 100) / 10.0,
+                 (ir >> 16) / 10.0);
+    } else {
+        ESP_LOGW(tag, "IR unavailable");
+    }
     const int value = DecodeDht11(data + 3);
     climate.store(value);
     if (value < 0) {
@@ -220,6 +282,10 @@ void InitGroveScanner() {
                 "self.grove.read_seeeduino",
                 "查詢 Seeeduino 最近一次 D2 數位電位（0 或 1）及 A0 原始類比值（0 到 1023）。",
                 PropertyList(), QuerySeeeduino);
+            McpServer::GetInstance().AddTool(
+                "self.grove.read_infrared",
+                "查詢 A2 紅外線感測器的物體表面溫度與周圍溫度，須說明未校正。", PropertyList(),
+                QueryInfrared);
             McpServer::GetInstance().AddTool(
                 "self.grove.read_dht11",
                 "查詢室內目前溫度與相對溼度，由 Seeeduino D3 的 DHT11 實測。", PropertyList(),

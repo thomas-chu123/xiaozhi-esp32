@@ -42,7 +42,7 @@ MCP 工具 `self.grove.scan` 用 `{}` 讀取最近一次結果，用 `{"refresh"
 
 XIAO 是唯一的 I2C 主機。此板型預設每秒讀取一次 7 位元位址 `0x08`，請保留給 Seeeduino。Base Shield 提供接頭，Seeeduino 控制 D2 LED，並讀取 A0 和 D3 的 DHT11。
 
-1. 將 [從機範例](seeeduino_slave/seeeduino_slave.ino) 用 Arduino IDE 上傳到 Seeeduino V4.x（ATmega328P、Uno 相容）。如果已有從機程式，確認它能在收到讀取要求時回傳九個位元組，前三個依序為 D2（0 或 1）、A0 高位元組、A0 低位元組。A0 採 10 位元原始值。其他型號需確認 I2C 腳位、電壓與 ADC 解析度。
+1. 將 [從機範例](seeeduino_slave/seeeduino_slave.ino) 用 Arduino IDE 上傳到 Seeeduino V4.x（ATmega328P、Uno 相容）。如果已有從機程式，確認它能在收到讀取要求時回傳十四個位元組，前三個依序為 D2（0 或 1）、A0 高位元組、A0 低位元組。A0 採 10 位元原始值。其他型號需確認 I2C 腳位、電壓與 ADC 解析度。
 2. 兩板斷電後，將高電位點亮的 Grove LED 模組接 Shield 的 D2，類比模組接 A0。若使用一般紅色裸 LED，將 D2 經 330 Ω 電阻接 LED 正極，負極接 GND。D2 是輸出，請先移除原按鈕或其他輸出訊號。開機預設熄滅。
 3. 將 [Seeeduino V4.2](https://wiki.seeedstudio.com/Seeeduino_v4.2/) 和 [Base Shield V2](https://wiki.seeedstudio.com/Base_Shield_V2/) 的電壓開關都設為 3.3 V，確認 SDA、SCL 上拉到 3.3 V。若從機使用 5 V 邏輯，需加雙向 I2C 電平轉換器。
 4. 兩板各自用 USB 供電時，使用隔離 VCC 的三線接法。XIAO Grove 的 GPIO5 接 Shield I2C 埠的 SDA，GPIO6 接 SCL，GND 接 GND。不要用完整四芯線將兩板電源互接。接線前按板上標示確認線序。
@@ -59,6 +59,16 @@ XIAO 是唯一的 I2C 主機。此板型預設每秒讀取一次 7 位元位址 
 
 斷電後將 [Grove DHT11](https://wiki.seeedstudio.com/Grove-TemperatureAndHumidity_Sensor/) 插到 Seeeduino Base Shield 的 D3。感測器由 Seeeduino 讀取，無須額外安裝 Arduino 函式庫。Grove I2C 掃描仍只會看到 Seeeduino 的 `0x08` 和原有裝置。
 
-Seeeduino 每 2.5 秒取樣一次。I2C 回應的第 4 個位元組為有效標記 `0xD3`（無效時為 0），後五個為 DHT11 的溼度整數、溼度小數、溫度整數、溫度小數和校驗和。XIAO 每秒讀取一次，支援 0–50 °C。若逾時、校驗失敗或超出範圍，溫溼度會標為無效，D2 與 A0 仍可獨立使用。
+Seeeduino 每 2.5 秒取樣一次。I2C 回應的第 4 個位元組為有效標記 `0xD3`（無效時為 0），第 5 到 9 個為 DHT11 的溼度整數、溼度小數、溫度整數、溫度小數和校驗和。XIAO 每秒讀取一次，支援 0–50 °C。若逾時、校驗失敗或超出範圍，溫溼度會標為無效，D2 與 A0 仍可獨立使用。
 
 兩端更新後等待約 3 秒，查看 `GroveI2C` 的 `DHT11` 紀錄。問「小智，現在室內溫度和溼度是多少？」會使用 `self.grove.read_dht11`（參數 `{}`）。若持續出現 `DHT11 unavailable`，請斷電檢查模組型號、D3 接頭和供電。
+
+Seeeduino 的序列監控視窗使用 115200 baud。若看到 `D3 stuck low`，表示發送起始訊號前 D3 已為低電位。可斷電拔除 D2、D3 模組，再通電檢查。空接 D3 時預期顯示 `no response on D3`。若空接正常，斷電後只接 D3 測試，再逐一接回其他模組。正常回傳時 `DHT11 bytes` 會列出原始五個位元組。
+
+### A2 紅外線溫度感測器 V1.0
+
+將 [Grove Infrared Temperature Sensor](https://wiki.seeedstudio.com/Grove-Infrared_Temperature_Sensor/) 插到 Base Shield A2，保留 A3 給同一模組。第 10 個位元組為 0xA2，接著是 A2（周圍溫度）與 A3（紅外線訊號）各 16 次 ADC 取樣總和，各兩個位元組，高位在前。使用 3.3 V AVcc，未切換 A0 參考電壓。
+
+問「小智，紅外線測到的物體表面溫度是多少？」或以空參數呼叫 `self.grove.read_infrared`。依 [Seeed 範例](https://files.seeedstudio.com/wiki/Grove-Infrared_Temperature_Sensor/res/MeasureTemperature.zip) 的熱敏電阻表插值，並對放大後的熱電堆電壓表做三次多項式擬合，再以二分法求物溫。周圍溫度限制 0–60 °C，物溫限制 −10–100 °C。類比輸入無法可靠判斷模組是否插入。
+
+預設零點 500 mV，讀值僅供估算。校正前讓模組與室溫物體同溫至少 5 分鐘，依實測 AVcc 調整換算，將 A3sum 多次平均乘以 AVcc 毫伏數再除以 16368，更新 `zero_mv`。以約 9 公分為起點，比對已知表面溫度與距離。無須連接 D3 即可使用。
