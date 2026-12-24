@@ -8,8 +8,8 @@
 #include "button.h"
 #include "codecs/no_audio_codec.h"
 #include "config.h"
-#include "display/lcd_display.h"
 #include "grove_scanner.h"
+#include "robot_display.h"
 #include "wifi_board.h"
 
 namespace xiao114 {
@@ -45,7 +45,7 @@ class Xiao114 : public WifiBoard {
         ESP_ERROR_CHECK(esp_lcd_panel_swap_xy(panel, true));
         ESP_ERROR_CHECK(esp_lcd_panel_mirror(panel, true, false));
         display_ =
-            new SpiLcdDisplay(io, panel, width, height, offset_x, offset_y, true, false, true);
+            new RobotDisplay(io, panel, width, height, offset_x, offset_y, true, false, true);
     }
 
     void Volume(int delta) {

@@ -4,10 +4,12 @@
 
 ## 建置
 
+預設訊息樣式使用黑底、白色雙眼與白字。底部字幕採用 20 像素字型，靠左對齊。開機和更新資源時會固定使用深色主題。以下指令使用繁體中文介面及「你好小智」喚醒詞。更新喚醒詞時，請同步燒錄應用程式和包含 WakeNet 模型的資源分割區。
+
 在專案根目錄使用已啟動 ESP-IDF 6.1 的終端機。下列建置會重新產生專案設定，不會寫入裝置。
 
 ```sh
-python3 scripts/build.py seeed/xiao-esp32s3-plus-114 --name xiao-esp32s3-plus-114 --language zh-TW
+python3 scripts/build.py seeed/xiao-esp32s3-plus-114 --name xiao-esp32s3-plus-114 --language zh-TW --wake-word nihaoxiaozhi --wake-word-display-name 你好小智
 ```
 
 VS Code 的 Target 選 esp32s3，Target Board 選 Seeed XIAO ESP32-S3 Plus 1.14 IPS Display。主控台必須選 USB Serial/JTAG，GPIO43、44 用作按鍵。請勿套用其他板型的 OTA 映像。
