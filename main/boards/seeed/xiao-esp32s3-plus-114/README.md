@@ -40,9 +40,9 @@ MCP 工具 `self.grove.scan` 用 `{}` 讀取最近一次結果，用 `{"refresh"
 
 ## Seeeduino 與 Grove Base Shield
 
-XIAO 是唯一的 I2C 主機。此板型預設每秒讀取一次 7 位元位址 `0x08`，請保留給 Seeeduino。Base Shield 提供接頭，Seeeduino 控制 D2 LED，並讀取 A0。
+XIAO 是唯一的 I2C 主機。此板型預設每秒讀取一次 7 位元位址 `0x08`，請保留給 Seeeduino。Base Shield 提供接頭，Seeeduino 控制 D2 LED，並讀取 A0 和 D3 的 DHT11。
 
-1. 將 [從機範例](seeeduino_slave/seeeduino_slave.ino) 用 Arduino IDE 上傳到 Seeeduino V4.x（ATmega328P、Uno 相容）。如果已有從機程式，確認它能在收到讀取要求時直接回傳三個位元組，依序為 D2（0 或 1）、A0 高位元組、A0 低位元組。A0 採 10 位元原始值。其他型號需確認 I2C 腳位、電壓與 ADC 解析度。
+1. 將 [從機範例](seeeduino_slave/seeeduino_slave.ino) 用 Arduino IDE 上傳到 Seeeduino V4.x（ATmega328P、Uno 相容）。如果已有從機程式，確認它能在收到讀取要求時回傳九個位元組，前三個依序為 D2（0 或 1）、A0 高位元組、A0 低位元組。A0 採 10 位元原始值。其他型號需確認 I2C 腳位、電壓與 ADC 解析度。
 2. 兩板斷電後，將高電位點亮的 Grove LED 模組接 Shield 的 D2，類比模組接 A0。若使用一般紅色裸 LED，將 D2 經 330 Ω 電阻接 LED 正極，負極接 GND。D2 是輸出，請先移除原按鈕或其他輸出訊號。開機預設熄滅。
 3. 將 [Seeeduino V4.2](https://wiki.seeedstudio.com/Seeeduino_v4.2/) 和 [Base Shield V2](https://wiki.seeedstudio.com/Base_Shield_V2/) 的電壓開關都設為 3.3 V，確認 SDA、SCL 上拉到 3.3 V。若從機使用 5 V 邏輯，需加雙向 I2C 電平轉換器。
 4. 兩板各自用 USB 供電時，使用隔離 VCC 的三線接法。XIAO Grove 的 GPIO5 接 Shield I2C 埠的 SDA，GPIO6 接 SCL，GND 接 GND。不要用完整四芯線將兩板電源互接。接線前按板上標示確認線序。
@@ -54,3 +54,11 @@ XIAO 是唯一的 I2C 主機。此板型預設每秒讀取一次 7 位元位址 
 兩端都要更新韌體。對小智說「打開 Seeeduino 的 LED」或「關掉 Seeeduino 的 LED」。工具 `self.grove.set_led` 接受 `{"on":true}` 或 `{"on":false}`。XIAO 會向 0x08 寫入兩個位元組，開燈為 `02 01`，關燈為 `02 00`。從機只接受這兩種指令，原本只支援讀取的從機需加入 `Wire.onReceive`。
 
 工具回覆表示指令已排程。待寫入完成後用 `self.grove.read_seeeduino` 查詢 D2，確認開燈為 1、關燈為 0，並檢查實際亮滅及 A0 讀值。若 D2=1 但燈未亮，請檢查 LED 極性、接線和模組的觸發電位。
+
+### D3 溫溼度感測器
+
+斷電後將 [Grove DHT11](https://wiki.seeedstudio.com/Grove-TemperatureAndHumidity_Sensor/) 插到 Seeeduino Base Shield 的 D3。感測器由 Seeeduino 讀取，無須額外安裝 Arduino 函式庫。Grove I2C 掃描仍只會看到 Seeeduino 的 `0x08` 和原有裝置。
+
+Seeeduino 每 2.5 秒取樣一次。I2C 回應的第 4 個位元組為有效標記 `0xD3`（無效時為 0），後五個為 DHT11 的溼度整數、溼度小數、溫度整數、溫度小數和校驗和。XIAO 每秒讀取一次，支援 0–50 °C。若逾時、校驗失敗或超出範圍，溫溼度會標為無效，D2 與 A0 仍可獨立使用。
+
+兩端更新後等待約 3 秒，查看 `GroveI2C` 的 `DHT11` 紀錄。問「小智，現在室內溫度和溼度是多少？」會使用 `self.grove.read_dht11`（參數 `{}`）。若持續出現 `DHT11 unavailable`，請斷電檢查模組型號、D3 接頭和供電。

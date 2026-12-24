@@ -38,8 +38,37 @@ ToolResult SetLed(const PropertyList& properties) {
     return std::string(on ? "已排程開燈，請查詢 D2 確認。" : "已排程關燈，請查詢 D2 確認。");
 }
 
+// Temperature and humidity in tenths. Never publish a partial DHT11 frame.
+std::atomic<int> climate{-1};
+
+int DecodeDht11(const uint8_t* frame) {
+    const auto checksum = static_cast<uint8_t>(frame[1] + frame[2] + frame[3] + frame[4]);
+    if (frame[0] != 0xD3 || checksum != frame[5] || frame[2] > 9 || frame[4] > 9) {
+        return -1;
+    }
+    const int humidity = frame[1] * 10 + frame[2];
+    const int temperature = frame[3] * 10 + frame[4];
+    if (humidity > 1000 || temperature > 500) {
+        return -1;
+    }
+    return (temperature << 16) | humidity;
+}
+
+ToolResult QueryClimate(const PropertyList&) {
+    const int value = climate.load();
+    if (value < 0) {
+        return std::unexpected("D3 尚無有效溫溼度，請等待 3 秒後重試或檢查 DHT11 接線。");
+    }
+    const int t = value >> 16;
+    const int h = value & 0xffff;
+    char result[80];
+    std::snprintf(result, sizeof(result), "室溫 %d.%d °C，相對溼度 %d.%d%%", t / 10, t % 10, h / 10,
+                  h % 10);
+    return std::string(result);
+}
+
 void ReadSeeeduino() {
-    uint8_t data[3] = {};
+    uint8_t data[9] = {};
     auto err = i2c_master_probe(bus, seeeduino_address, 30);
     if (err == ESP_OK) {
         err = i2c_master_receive(seeeduino, data, sizeof(data), 30);
@@ -47,6 +76,7 @@ void ReadSeeeduino() {
     const int a0 = (data[1] << 8) | data[2];
     static bool failed = false;
     if (err != ESP_OK || data[0] > 1 || a0 > 1023) {
+        climate.store(-1);
         sample.store(-1);
         if (!failed) {
             ESP_LOGW(tag, "Seeeduino 0x08: %s",
@@ -57,7 +87,16 @@ void ReadSeeeduino() {
     }
     failed = false;
     sample.store((data[0] << 16) | a0);
-    ESP_LOGI(tag, "Seeeduino 0x08 D2=%d A0=%d", data[0], a0);
+    const int value = DecodeDht11(data + 3);
+    climate.store(value);
+    if (value < 0) {
+        ESP_LOGI(tag, "Seeeduino 0x08 D2=%d A0=%d DHT11 unavailable", data[0], a0);
+    } else {
+        const int t = value >> 16;
+        const int h = value & 0xffff;
+        ESP_LOGI(tag, "Seeeduino 0x08 D2=%d A0=%d DHT11=%d.%d C %d.%d%% RH", data[0], a0, t / 10,
+                 t % 10, h / 10, h % 10);
+    }
 }
 
 ToolResult QuerySeeeduino(const PropertyList&) {
@@ -181,6 +220,10 @@ void InitGroveScanner() {
                 "self.grove.read_seeeduino",
                 "查詢 Seeeduino 最近一次 D2 數位電位（0 或 1）及 A0 原始類比值（0 到 1023）。",
                 PropertyList(), QuerySeeeduino);
+            McpServer::GetInstance().AddTool(
+                "self.grove.read_dht11",
+                "查詢室內目前溫度與相對溼度，由 Seeeduino D3 的 DHT11 實測。", PropertyList(),
+                QueryClimate);
             McpServer::GetInstance().AddTool(
                 "self.grove.set_led",
                 "控制 Seeeduino D2 的 LED，on=true 開燈，false 關燈。排程後用 "

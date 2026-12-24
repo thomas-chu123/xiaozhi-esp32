@@ -2,7 +2,39 @@
 
 // Seeeduino V4.x (ATmega328P), active-high LED on D2.
 constexpr uint8_t ledPin = 2;
+constexpr uint8_t dhtPin = 3;
 volatile uint16_t analogValue;
+// Status marker followed by the five DHT11 bytes, including checksum.
+volatile uint8_t climate[6];
+
+bool readDht11(uint8_t* raw) {
+    digitalWrite(dhtPin, LOW);
+    pinMode(dhtPin, OUTPUT);
+    delay(20);
+    pinMode(dhtPin, INPUT_PULLUP);
+
+    // Wait for the sensor to pull low before measuring its 80 us high response.
+    // Leave interrupts enabled so Wire can still service the XIAO.
+    const unsigned long start = micros();
+    while (digitalRead(dhtPin) == HIGH) {
+        if (micros() - start > 120) {
+            return false;
+        }
+    }
+    const unsigned long response = pulseIn(dhtPin, HIGH, 250);
+    if (response < 55 || response > 110) {
+        return false;
+    }
+    for (uint8_t bit = 0; bit < 40; ++bit) {
+        const unsigned long width = pulseIn(dhtPin, HIGH, 200);
+        if (width < 10 || width > 100) {
+            return false;
+        }
+        // A zero lasts about 26 us, a one about 70 us.
+        raw[bit / 8] = (raw[bit / 8] << 1) | (width > 45);
+    }
+    return static_cast<uint8_t>(raw[0] + raw[1] + raw[2] + raw[3]) == raw[4];
+}
 
 void receiveCommand(int count) {
     if (count != 2) {
@@ -20,13 +52,17 @@ void receiveCommand(int count) {
 
 void sendInputs() {
     const uint16_t a0 = analogValue;
-    const uint8_t data[] = {static_cast<uint8_t>(digitalRead(ledPin)), highByte(a0), lowByte(a0)};
+    uint8_t data[9] = {static_cast<uint8_t>(digitalRead(ledPin)), highByte(a0), lowByte(a0)};
+    for (uint8_t i = 0; i < sizeof(climate); ++i) {
+        data[3 + i] = climate[i];
+    }
     Wire.write(data, sizeof(data));
 }
 
 void setup() {
     digitalWrite(ledPin, LOW);
     pinMode(ledPin, OUTPUT);
+    pinMode(dhtPin, INPUT_PULLUP);
     analogValue = analogRead(A0);
     Wire.begin(0x08);
     Wire.onReceive(receiveCommand);
@@ -38,5 +74,17 @@ void loop() {
     noInterrupts();
     analogValue = a0;
     interrupts();
+    static unsigned long lastRead = 0;
+    if (millis() - lastRead >= 2500) {
+        lastRead = millis();
+        uint8_t raw[5] = {};
+        const bool valid = readDht11(raw);
+        noInterrupts();
+        climate[0] = valid ? 0xD3 : 0;
+        for (uint8_t i = 0; i < sizeof(raw); ++i) {
+            climate[i + 1] = raw[i];
+        }
+        interrupts();
+    }
     delay(10);
 }
