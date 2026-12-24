@@ -37,3 +37,20 @@ VS Code 的 Target 選 esp32s3，Target Board 選 Seeed XIAO ESP32-S3 Plus 1.14 
 3. 連線後問「小智，Grove 有哪些 I2C 位址？」或「小智，重新掃描 Grove」。確認重掃時仍能對話。若掃描中斷，先斷電檢查接線與上拉電阻。
 
 MCP 工具 `self.grove.scan` 用 `{}` 讀取最近一次結果，用 `{"refresh":true}` 啟動背景重掃，再用 `{}` 查詢。掃描範圍為 7 位元位址 `0x08` 到 `0x77`。只探測 ACK，無法判定 Hub 插座、同位址裝置數量、型號或感測值。
+
+## Seeeduino 與 Grove Base Shield
+
+XIAO 是唯一的 I2C 主機。此板型預設每秒讀取一次 7 位元位址 `0x08`，請保留給 Seeeduino。Base Shield 提供接頭，Seeeduino 控制 D2 LED，並讀取 A0。
+
+1. 將 [從機範例](seeeduino_slave/seeeduino_slave.ino) 用 Arduino IDE 上傳到 Seeeduino V4.x（ATmega328P、Uno 相容）。如果已有從機程式，確認它能在收到讀取要求時直接回傳三個位元組，依序為 D2（0 或 1）、A0 高位元組、A0 低位元組。A0 採 10 位元原始值。其他型號需確認 I2C 腳位、電壓與 ADC 解析度。
+2. 兩板斷電後，將高電位點亮的 Grove LED 模組接 Shield 的 D2，類比模組接 A0。若使用一般紅色裸 LED，將 D2 經 330 Ω 電阻接 LED 正極，負極接 GND。D2 是輸出，請先移除原按鈕或其他輸出訊號。開機預設熄滅。
+3. 將 [Seeeduino V4.2](https://wiki.seeedstudio.com/Seeeduino_v4.2/) 和 [Base Shield V2](https://wiki.seeedstudio.com/Base_Shield_V2/) 的電壓開關都設為 3.3 V，確認 SDA、SCL 上拉到 3.3 V。若從機使用 5 V 邏輯，需加雙向 I2C 電平轉換器。
+4. 兩板各自用 USB 供電時，使用隔離 VCC 的三線接法。XIAO Grove 的 GPIO5 接 Shield I2C 埠的 SDA，GPIO6 接 SCL，GND 接 GND。不要用完整四芯線將兩板電源互接。接線前按板上標示確認線序。
+5. 上電後在 XIAO 的 ESP-IDF Monitor 搜尋 `GroveI2C`。開機掃描預期有 `0x08` 和 IMU 的 `0x6A`。確認開機時 D2=0。若只有 0x6A，先檢查從機位址與接線。
+6. 連線後問「小智，Seeeduino 的 D2 和 A0 現在是多少？」。MCP 工具 `self.grove.read_seeeduino` 使用空參數 `{}` 取得最近一次讀值。讀取失敗或數值超出範圍時清除舊值，只在第一次失敗時記錄警告，之後自動重試。可用 `self.grove.scan` 重新確認位址。
+
+### 透過 XIAO 控制 D2
+
+兩端都要更新韌體。對小智說「打開 Seeeduino 的 LED」或「關掉 Seeeduino 的 LED」。工具 `self.grove.set_led` 接受 `{"on":true}` 或 `{"on":false}`。XIAO 會向 0x08 寫入兩個位元組，開燈為 `02 01`，關燈為 `02 00`。從機只接受這兩種指令，原本只支援讀取的從機需加入 `Wire.onReceive`。
+
+工具回覆表示指令已排程。待寫入完成後用 `self.grove.read_seeeduino` 查詢 D2，確認開燈為 1、關燈為 0，並檢查實際亮滅及 A0 讀值。若 D2=1 但燈未亮，請檢查 LED 極性、接線和模組的觸發電位。
