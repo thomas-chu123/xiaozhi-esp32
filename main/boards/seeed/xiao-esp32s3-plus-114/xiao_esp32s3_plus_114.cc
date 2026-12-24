@@ -9,6 +9,7 @@
 #include "codecs/no_audio_codec.h"
 #include "config.h"
 #include "display/lcd_display.h"
+#include "grove_scanner.h"
 #include "wifi_board.h"
 
 namespace xiao114 {
@@ -57,6 +58,7 @@ class Xiao114 : public WifiBoard {
 public:
     Xiao114() {
         InitDisplay();
+        InitGroveScanner();
         GetBacklight()->RestoreBrightness();
         talk_.OnClick([]() { Application::GetInstance().ToggleChatState(); });
         talk_.OnLongPress(
