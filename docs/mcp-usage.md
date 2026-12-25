@@ -106,12 +106,22 @@ A tool registered this way will not appear in a regular `tools/list` response. T
 | `self.screen.set_brightness` | Set screen brightness when a backlight is available (`brightness`: 0-100). |
 | `self.screen.set_theme` | Switch UI theme (`theme`: `"light"` or `"dark"`), when LVGL is enabled. |
 | `self.camera.take_photo` | Take a picture with the on-board camera (when the board has one) and answer the given `question` about it. |
+| `self.location.get_region` | Read the saved region. Defaults to zhubei. |
+| `self.location.set_region` | Save `region` as `zhubei` or `tokyo` in NVS across restarts. |
 | `self.tavily.web_search` | Search with Tavily using a `query`. Available when a Tavily API key is configured on the device. |
 | `self.firecrawl.web_search` | Search with Firecrawl using a `query`. Available when a Firecrawl API key is configured on the device. |
 
 Board-specific tools are appended after these by each board's `InitializeTools()`.
 
 On devices with a Wi-Fi provisioning page, open **Advanced → Tavily** and save a **Tavily API Key** to enable the tool, or open **Advanced → Firecrawl** and save a **Firecrawl API Key** for the Firecrawl tool. Clear and save a field to disable its tool. The gateway can discover the updated tool list when the device reconnects after provisioning.
+
+### Regional searches
+
+When the user says “小智，將目前所在區域更換至日本東京”, call `self.location.set_region` with `{"region":"tokyo"}`. Wait for success before searching. Asking about another city alone should leave the saved region unchanged.
+
+Both device search tools append the saved region to every outgoing query, including weather and news. For example, the provider receives `今天的天氣 所在地：日本東京都`. The region tools work without a search API key.
+
+For a separate gateway weather, news or search tool, call `self.location.get_region` before the request and pass the result as its default location. Use an explicitly requested destination for that query only. The firmware cannot modify requests sent directly by the gateway.
 
 ### User-only tools - from `AddUserOnlyTools`
 

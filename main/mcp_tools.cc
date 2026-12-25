@@ -102,8 +102,53 @@ std::expected<std::string, std::string> PostSearch(const std::string& provider, 
     return response;
 }
 
-bool HasSearchQuery(const std::string& query) {
-    return query.find_first_not_of(" \t\r\n") != std::string::npos;
+constexpr char kRegionNamespace[] = "location";
+constexpr char kRegionKey[] = "region";
+constexpr char kZhubei[] = "台灣新竹縣竹北市";
+constexpr char kTokyo[] = "日本東京都";
+
+const char* CurrentRegion() {
+    nvs_handle_t nvs;
+    if (nvs_open(kRegionNamespace, NVS_READONLY, &nvs) != ESP_OK) {
+        return kZhubei;
+    }
+    uint8_t region = 0;
+    auto result = nvs_get_u8(nvs, kRegionKey, &region);
+    nvs_close(nvs);
+    return result == ESP_OK && region == 1 ? kTokyo : kZhubei;
+}
+
+ToolResult SetRegion(const PropertyList& properties) {
+    auto region = properties["region"].value<std::string>();
+    const bool tokyo =
+        region == "tokyo" || region == "東京" || region == "日本東京" || region == kTokyo;
+    if (!tokyo && region != "zhubei" && region != "竹北" && region != "台灣竹北" &&
+        region != "臺灣竹北" && region != kZhubei) {
+        return std::unexpected("Supported regions: zhubei, tokyo");
+    }
+
+    nvs_handle_t nvs;
+    auto result = nvs_open(kRegionNamespace, NVS_READWRITE, &nvs);
+    if (result == ESP_OK) {
+        result = nvs_set_u8(nvs, kRegionKey, tokyo ? 1 : 0);
+        if (result == ESP_OK) {
+            result = nvs_commit(nvs);
+        }
+        nvs_close(nvs);
+    }
+    if (result != ESP_OK) {
+        return std::unexpected("Could not save region");
+    }
+    return std::string(tokyo ? kTokyo : kZhubei);
+}
+
+std::string RegionalQuery(const PropertyList& properties) {
+    auto query = properties["query"].value<std::string>();
+    if (query.find_first_not_of(" \t\r\n") == std::string::npos) {
+        return {};
+    }
+    query.append(" 所在地：").append(CurrentRegion());
+    return query;
 }
 
 ToolResult SearchTavily(const PropertyList& properties) {
@@ -111,8 +156,8 @@ ToolResult SearchTavily(const PropertyList& properties) {
     if (key.empty()) {
         return std::unexpected("Tavily API key has been cleared");
     }
-    auto query = properties["query"].value<std::string>();
-    if (!HasSearchQuery(query)) {
+    auto query = RegionalQuery(properties);
+    if (query.empty()) {
         return std::unexpected("Enter a search query");
     }
 
@@ -139,8 +184,8 @@ ToolResult SearchFirecrawl(const PropertyList& properties) {
     if (key.empty()) {
         return std::unexpected("Firecrawl API key has been cleared");
     }
-    auto query = properties["query"].value<std::string>();
-    if (!HasSearchQuery(query)) {
+    auto query = RegionalQuery(properties);
+    if (query.empty()) {
         return std::unexpected("Enter a search query");
     }
 
@@ -167,11 +212,12 @@ void SetTavilyToolEnabled(McpServer& server, bool enabled) {
         server.RemoveTool(kTavilyToolName);
         return;
     }
-    server.AddTool(
-        kTavilyToolName,
-        "Search the web from this device using the configured Tavily account. "
-        "Provide a concise search query. Returns an answer and source URLs with snippets.",
-        PropertyList({Property("query", kPropertyTypeString).SetMaxLength(400)}), SearchTavily);
+    server.AddTool(kTavilyToolName,
+                   "Search the web from this device using the configured Tavily account. "
+                   "For local searches, weather and news, the device adds the saved region. "
+                   "Returns an answer and source URLs with snippets.",
+                   PropertyList({Property("query", kPropertyTypeString).SetMaxLength(400)}),
+                   SearchTavily);
 }
 
 void SetFirecrawlToolEnabled(McpServer& server, bool enabled) {
@@ -181,7 +227,8 @@ void SetFirecrawlToolEnabled(McpServer& server, bool enabled) {
     }
     server.AddTool(kFirecrawlToolName,
                    "Search the web from this device using the configured Firecrawl account. "
-                   "Provide a concise search query. Returns source URLs with snippets.",
+                   "For local searches, weather and news, the device adds the saved region. "
+                   "Returns source URLs with snippets.",
                    PropertyList({Property("query", kPropertyTypeString).SetMaxLength(400)}),
                    SearchFirecrawl);
 }
@@ -325,6 +372,16 @@ void McpServer::AddCommonTools() {
                 });
     }
 #endif
+
+    AddTool("self.location.get_region",
+            "Get the saved region. Use it as the default location for external searches, "
+            "weather and news unless the user specifies another place.",
+            PropertyList(),
+            [](const PropertyList&) -> ToolResult { return std::string(CurrentRegion()); });
+    AddTool("self.location.set_region",
+            "Only when asked to change the current region, save region as 'zhubei' (台灣竹北) "
+            "or 'tokyo' (日本東京). A question about a place does not change the region.",
+            PropertyList({Property("region", kPropertyTypeString).SetMaxLength(32)}), SetRegion);
 
     if (McpTools::HasTavilyApiKey()) {
         SetTavilyToolEnabled(*this, true);

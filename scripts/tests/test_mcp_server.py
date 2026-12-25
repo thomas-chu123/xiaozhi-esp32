@@ -101,8 +101,20 @@ class McpServerTest(unittest.TestCase):
                     if (key == "firecrawl_key") return saved_firecrawl_key;
                     std::abort();
                 }
-                inline int nvs_open(const char*, int, nvs_handle_t* nvs) {
-                    *nvs = 1;
+                inline uint8_t saved_region = 255;
+                inline int nvs_open(const char* ns, int, nvs_handle_t* nvs) {
+                    *nvs = std::string_view(ns) == "location" ? 2 : 1;
+                    return ESP_OK;
+                }
+                inline int nvs_get_u8(nvs_handle_t nvs, const char* key, uint8_t* value) {
+                    if (nvs != 2 || std::string_view(key) != "region") std::abort();
+                    if (saved_region == 255) return ESP_ERR_NVS_NOT_FOUND;
+                    *value = saved_region;
+                    return ESP_OK;
+                }
+                inline int nvs_set_u8(nvs_handle_t nvs, const char* key, uint8_t value) {
+                    if (nvs != 2 || std::string_view(key) != "region") std::abort();
+                    saved_region = value;
                     return ESP_OK;
                 }
                 inline int nvs_get_str(nvs_handle_t, const char* key, char* buffer, size_t* size) {
@@ -160,7 +172,8 @@ class McpServerTest(unittest.TestCase):
                         if (method != "POST" || !(tavily || firecrawl) ||
                             body.find("tvly-host-test") != std::string::npos ||
                             body.find("fc-host-test") != std::string::npos ||
-                            body.find("\"query\":\"sample\"") == std::string::npos) std::abort();
+                            body.find("\"query\":") == std::string::npos) std::abort();
+                        std::cerr << body << '\n';
                         sample = firecrawl ? kFirecrawlSample : kTavilySample;
                         return {};
                     }
@@ -321,7 +334,8 @@ class McpServerTest(unittest.TestCase):
                         [](const PropertyList&) -> ToolResult { return true; });
                 }
                 if (mode == "tavily" || mode == "tavily-boot" || mode == "firecrawl" ||
-                    mode == "firecrawl-boot") {
+                    mode == "firecrawl-boot" || mode == "region-boot") {
+                    if (mode == "region-boot") saved_region = 1;
                     if (mode == "tavily-boot") saved_tavily_key = "tvly-host-test";
                     if (mode == "firecrawl-boot") saved_firecrawl_key = "fc-host-test";
                     server.AddCommonTools();
@@ -385,6 +399,8 @@ class McpServerTest(unittest.TestCase):
                           for request in requests),
             text=True, encoding="utf-8", capture_output=True, check=True,
         )
+        self.search_requests = [json.loads(line) for line in process.stderr.splitlines()
+                                if line.startswith("{")]
         responses = []
         try:
             for line in process.stdout.splitlines():
@@ -437,6 +453,42 @@ class McpServerTest(unittest.TestCase):
         response, = self.responses([self.call(7, "self.set_press_to_talk", {})])
         self.assert_error(response, 7, -32602, "Missing required argument: mode")
 
+    def test_region_at_boot_without_search_keys(self):
+        current, changed = self.responses([
+            self.call(1, "self.location.get_region", {}),
+            self.call(2, "self.location.set_region", {"region": "台灣竹北"}),
+        ], mode="region-boot")
+        self.assertEqual(current["result"]["content"][0]["text"], "日本東京都")
+        self.assertEqual(changed["result"]["content"][0]["text"], "台灣新竹縣竹北市")
+
+    def test_saved_region_in_search_requests(self):
+        for provider in ("tavily", "firecrawl"):
+            with self.subTest(provider=provider):
+                search = f"self.{provider}.web_search"
+                get = "self.location.get_region"
+                change = "self.location.set_region"
+                replies = self.responses([
+                    self.call(1, get, {}),
+                    self.call(2, search, {"query": "今天的天氣"}),
+                    self.call(3, change, {"region": "日本東京"}),
+                    self.call(4, change, {"region": "大阪"}),
+                    self.call(5, get, {}),
+                    self.call(6, search, {"query": "本地新聞"}),
+                    self.call(7, change, {"region": "zhubei"}),
+                    self.call(8, search, {"query": "附近餐廳"}),
+                    self.call(9, search, {"query": "   "}),
+                ], mode=provider + "-boot")
+                self.assertEqual([replies[i]["result"]["content"][0]["text"]
+                                  for i in (0, 2, 4, 6)],
+                                 ["台灣新竹縣竹北市", "日本東京都", "日本東京都", "台灣新竹縣竹北市"])
+                self.assertIn("error", replies[3])
+                self.assertIn("error", replies[8])
+                self.assertEqual([body["query"] for body in self.search_requests], [
+                    "今天的天氣 所在地：台灣新竹縣竹北市",
+                    "本地新聞 所在地：日本東京都",
+                    "附近餐廳 所在地：台灣新竹縣竹北市",
+                ])
+
     def test_tavily_registration_tracks_key(self):
         name = "self.tavily.web_search"
 
@@ -447,6 +499,7 @@ class McpServerTest(unittest.TestCase):
             self.modern(1), search(2), ":set-key", self.modern(3),
             search(4), ":clear-key", self.modern(5), search(6),
         ], mode="tavily", expected_count=6)
+        self.assertEqual(self.search_requests[0]["query"], "sample 所在地：台灣新竹縣竹北市")
         by_id = {reply["id"]: reply for reply in responses}
         self.assertNotIn(name, [tool["name"] for tool in by_id[1]["result"]["tools"]])
         self.assert_error(by_id[2], 2, -32602, "Unknown tool: " + name)
@@ -473,6 +526,7 @@ class McpServerTest(unittest.TestCase):
             self.modern(1), search(2), ":set-firecrawl-key", self.modern(3),
             search(4), ":clear-firecrawl-key", self.modern(5), search(6),
         ], mode="firecrawl", expected_count=6)
+        self.assertEqual(self.search_requests[0]["query"], "sample 所在地：台灣新竹縣竹北市")
         by_id = {reply["id"]: reply for reply in responses}
         self.assertNotIn(name, [tool["name"] for tool in by_id[1]["result"]["tools"]])
         self.assert_error(by_id[2], 2, -32602, "Unknown tool: " + name)
