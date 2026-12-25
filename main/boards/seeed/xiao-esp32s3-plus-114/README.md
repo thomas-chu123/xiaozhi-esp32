@@ -14,6 +14,28 @@ python3 scripts/build.py seeed/xiao-esp32s3-plus-114 --name xiao-esp32s3-plus-11
 
 VS Code 的 Target 選 esp32s3，Target Board 選 Seeed XIAO ESP32-S3 Plus 1.14 IPS Display。主控台必須選 USB Serial/JTAG，GPIO43、44 用作按鍵。請勿套用其他板型的 OTA 映像。
 
+## Flash 備份、檢查與燒錄
+
+從專案根目錄執行，先將 `XIAO_PORT` 和 `ARDUINO_PORT` 設成各板的實際序列埠。XIAO 使用 ESP-IDF 6.1 的 esptool 5，Seeeduino V4.x 使用 avrdude 和 Uno bootloader（115200 baud）。`sketch` 另需 arduino-cli 及 arduino:avr 核心。
+
+```sh
+./scripts/xiao_backup_flash.sh "$XIAO_PORT"
+./scripts/arduino_backup_flash.sh "$ARDUINO_PORT"
+./scripts/xiao_check_flash.sh "$XIAO_PORT" build
+./scripts/arduino_check_flash.sh "$ARDUINO_PORT" sketch
+```
+
+備份預設存放在 `backups/`，附 SHA-256。XIAO 完整映像可能含 Wi-Fi 憑證，請妥善保管。檢查時省略第二個參數只查裝置資訊，指定映像才會比對內容。讀取也可能造成重啟。
+
+下列指令會要求輸入 `xiao` 或 `arduino` 才寫入。`build` 使用目前的 `build/flash_args`，包含初始 OTA 資料和資源。`sketch` 重新編譯本板的 `seeeduino_slave`，也可以改用不含 bootloader 的應用程式 `.hex`。
+
+```sh
+./scripts/xiao_burn_flash.sh "$XIAO_PORT" build
+./scripts/arduino_burn_flash.sh "$ARDUINO_PORT" sketch
+```
+
+檢查或還原備份時，將第二個參數換成對應板子的 `.bin` 路徑。若有同名 `.bin.sha256` 會先驗證。XIAO 還原會覆寫全部 16 MiB，包含 NVS。Arduino 備份讀取 32 KiB Flash，不含 EEPROM，透過 Uno 序列埠比對及還原時只處理前 32256 位元組，保留 bootloader。
+
 ## 腳位與驗收
 
 | 功能 | ESP32-S3 GPIO | 實機檢查 |

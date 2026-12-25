@@ -24,6 +24,7 @@ Read the closest existing implementation before adding a new one. Prefer the nar
 
 ## Required Rules
 
+- Never flash, erase, restore, upload firmware to, or otherwise write the flash of the XIAO ESP32-S3 Plus or Arduino/Seeeduino unless the user explicitly requests or approves that operation for the specific board. This applies to scripts, direct tools, IDE uploads, OTA, and tests. Permission for one board does not cover the other. Building, preparing scripts, and verifying firmware do not authorize writing. Never supply a flash confirmation without that permission.
 - Preserve unrelated worktree changes and keep patches focused.
 - A build must export exactly one board factory through `DECLARE_BOARD(...)`.
 - Never alter an existing board's pins to support different hardware. Add a uniquely named board or release variant; board identity affects OTA compatibility.
