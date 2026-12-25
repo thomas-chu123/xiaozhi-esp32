@@ -13,9 +13,33 @@
 #include "wifi_board.h"
 
 namespace xiao114 {
+#if CONFIG_USE_DEFAULT_MESSAGE_STYLE
+class RobotCodec : public NoAudioCodecSimplexPdm {
+    RobotDisplay& display_;
+
+    int Write(const int16_t* data, int samples) override {
+        int written = NoAudioCodecSimplexPdm::Write(data, samples);
+        if (written > 0) {
+            // Sample the PCM after the blocking I2S write. Never call LVGL on the audio task.
+            uint32_t sum = 0;
+            for (int i = 0; i < written; i += 4) {
+                sum += std::abs(static_cast<int>(data[i]));
+            }
+            display_.SetPlaybackLevel(output_volume() ? sum / ((written + 3) / 4) : 0);
+        }
+        return written;
+    }
+
+public:
+    explicit RobotCodec(RobotDisplay& display)
+        : NoAudioCodecSimplexPdm(16000, 24000, amp_bclk, amp_ws, amp_data, mic_clk, mic_data),
+          display_(display) {}
+};
+#endif
+
 class Xiao114 : public WifiBoard {
     Button talk_{usr1}, down_{usr2}, up_{usr3};
-    LcdDisplay* display_ = nullptr;
+    RobotDisplay* display_ = nullptr;
 
     void InitDisplay() {
         spi_bus_config_t bus = {};
@@ -68,8 +92,12 @@ public:
     }
 
     AudioCodec* GetAudioCodec() override {
+#if CONFIG_USE_DEFAULT_MESSAGE_STYLE
+        static RobotCodec codec(*display_);
+#else
         static NoAudioCodecSimplexPdm codec(16000, 24000, amp_bclk, amp_ws, amp_data, mic_clk,
                                             mic_data);
+#endif
         return &codec;
     }
     Display* GetDisplay() override { return display_; }
