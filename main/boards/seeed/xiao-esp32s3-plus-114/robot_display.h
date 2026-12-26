@@ -259,6 +259,18 @@ public:
 #endif
     }
 
+    void PauseFace(bool paused) {
+        DisplayLockGuard lock(this);
+        for (auto timer : {blink_timer_, mouth_timer_}) {
+            if (timer) {
+                if (paused)
+                    lv_timer_pause(timer);
+                else
+                    lv_timer_resume(timer);
+            }
+        }
+    }
+
     void SetTheme(Theme*) override {
         DisplayLockGuard lock(this);
         SpiLcdDisplay::SetTheme(MonochromeTheme());
