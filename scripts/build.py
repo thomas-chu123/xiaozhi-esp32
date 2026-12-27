@@ -1719,27 +1719,20 @@ def build_board(
         requested_wake_word = wake_word
         if requested_wake_word is None:
             requested_wake_word = "disabled"
-            if wake_word_supported:
+            if wake_word_supported and target == "esp32s3":
+                requested_wake_word = "wn9_heykira_tts3"
+            elif wake_word_supported:
                 requested_wake_word = (
                     "nihaoxiaozhi" if selected_language in {"zh-CN", "zh-TW"} else "hiesp"
                 )
-        if target == "esp32s3" and wake_word_supported and wake_word is None:
-            # WakeNet's Hey Kira model uses a different greeting.
-            selected_wake_word = "mn7_en"
-            wake_word_symbols = ["CONFIG_USE_CUSTOM_WAKE_WORD", "CONFIG_SR_MN_EN_MULTINET7_QUANT"]
-            wake_word_options = [f"{symbol}=y" for symbol in wake_word_symbols]
-            wake_word_options.extend([
-                'CONFIG_CUSTOM_WAKE_WORD="hi kira"',
-                # HH AY / K IY R AH. Flite drops the IY in Kira on this model.
-                'CONFIG_CUSTOM_WAKE_WORD_PHONEMES="hi KmRc"',
-                'CONFIG_CUSTOM_WAKE_WORD_DISPLAY="Hi, Kira"',
-            ])
-        else:
-            (
-                selected_wake_word,
-                wake_word_options,
-                wake_word_symbols,
-            ) = _wake_word_sdkconfig_options(requested_wake_word, target)
+        (
+            selected_wake_word,
+            wake_word_options,
+            wake_word_symbols,
+        ) = _wake_word_sdkconfig_options(requested_wake_word, target)
+        display_name = wake_word_display_name
+        if selected_wake_word == "wn9_heykira_tts3" and display_name is None:
+            display_name = "Hey, Kira"
         if selected_wake_word != "disabled" and not wake_word_supported:
             raise ValueError(
                 f"Wake-word detection is disabled or unsupported for {final_name!r}; "
@@ -1749,7 +1742,7 @@ def build_board(
         validation_symbols.append((wake_word_symbols, "--wake-word"))
         display_name_option = _wake_word_display_option(
             selected_wake_word,
-            wake_word_display_name,
+            display_name,
         )
         if display_name_option is not None:
             user_options.append(display_name_option)
@@ -1804,7 +1797,7 @@ def build_board(
         )
         late_display_options = _late_wake_word_display_options(
             selected_wake_word,
-            wake_word_display_name,
+            display_name,
             display_name_option,
         )
         if late_display_options:
@@ -1921,7 +1914,7 @@ def main(argv: Optional[list[str]] = None) -> None:
         metavar="MODEL",
         help=(
             "Wake-word model (for example wn9_jarvis_tts), "
-            "'nihaoxiaozhi', 'hiesp', or 'disabled'. Defaults to Hi, Kira on ESP32-S3, otherwise nihaoxiaozhi "
+            "'nihaoxiaozhi', 'hiesp', or 'disabled'. Defaults to Hey, Kira on ESP32-S3, otherwise nihaoxiaozhi "
             "for zh-CN/zh-TW and hiesp otherwise; disabled on unsupported boards"
         ),
     )

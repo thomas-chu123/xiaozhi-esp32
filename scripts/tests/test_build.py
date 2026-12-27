@@ -1736,20 +1736,14 @@ class LanguageBuildTests(unittest.TestCase):
                         )
                         validate.assert_any_call([expected.split("=", 1)[0]], "--language")
                         models = [item for item in fragment if item.startswith("CONFIG_SR_WN_")]
-                        if variant["wake_word_supported"] and target == "esp32s3":
-                            self.assertEqual(models, [])
-                            self.assertIn("CONFIG_USE_CUSTOM_WAKE_WORD=y", fragment)
-                            self.assertIn("CONFIG_SR_MN_EN_MULTINET7_QUANT=y", fragment)
-                            self.assertIn('CONFIG_CUSTOM_WAKE_WORD="hi kira"', fragment)
-                            self.assertIn('CONFIG_CUSTOM_WAKE_WORD_PHONEMES="hi KmRc"', fragment)
-                            self.assertIn('CONFIG_CUSTOM_WAKE_WORD_DISPLAY="Hi, Kira"', fragment)
-                            validate.assert_any_call(
-                                ["CONFIG_USE_CUSTOM_WAKE_WORD", "CONFIG_SR_MN_EN_MULTINET7_QUANT"],
-                                "--wake-word",
-                            )
-                        elif variant["wake_word_supported"]:
+                        if variant["wake_word_supported"]:
                             chinese = language in {"zh-CN", "zh-TW"}
-                            if target in {"esp32c3", "esp32c5", "esp32c6"}:
+                            if target == "esp32s3":
+                                model = "WN9_HEYKIRA_TTS3"
+                                self.assertIn("CONFIG_USE_CUSTOM_WAKE_WORD=n", fragment)
+                                self.assertIn('CONFIG_WAKE_WORD_DISPLAY_NAME="Hey, Kira"', fragment)
+                                self.assertIn('CONFIG_WAKE_WORD_MODEL_ID="wn9_heykira_tts3"', fragment)
+                            elif target in {"esp32c3", "esp32c5", "esp32c6"}:
                                 model = "WN9S_NIHAOXIAOZHI" if chinese else "WN9S_HIESP"
                             else:
                                 model = "WN9_NIHAOXIAOZHI_TTS" if chinese else "WN9_HIESP"
