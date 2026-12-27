@@ -8,6 +8,7 @@
 #include <esp_mn_models.h>
 #include <esp_mn_speech_commands.h>
 #include <cJSON.h>
+#include <string_view>
 
 #define TAG "CustomWakeWord"
 
@@ -120,12 +121,35 @@ bool CustomWakeWord::Initialize(AudioCodec* codec, srmodel_list_t* models_list) 
     multinet_model_data_ = multinet_->create(mn_name_, duration_);
     multinet_->set_det_threshold(multinet_model_data_, threshold_);
     input_buffer_.reserve(multinet_->get_samp_chunksize(multinet_model_data_));
-    esp_mn_commands_clear();
-    for (int i = 0; i < commands_.size(); i++) {
-        esp_mn_commands_add(i + 1, commands_[i].command.c_str());
+    if (commands_.empty() || esp_mn_commands_clear() != ESP_OK) {
+        ESP_LOGE(TAG, "Cannot initialize MultiNet commands");
+        return false;
     }
-    esp_mn_commands_update();
-    
+    for (size_t i = 0; i < commands_.size(); ++i) {
+        const auto& command = commands_[i].command;
+        esp_err_t status;
+#ifdef CONFIG_CUSTOM_WAKE_WORD_PHONEMES
+        // A replacement assets package may supply a different model or command.
+        if (CONFIG_CUSTOM_WAKE_WORD_PHONEMES[0] && std::string_view(mn_name_) == "mn7_en" &&
+            command == CONFIG_CUSTOM_WAKE_WORD) {
+            status = esp_mn_commands_phoneme_add(i + 1, command.c_str(),
+                                                 CONFIG_CUSTOM_WAKE_WORD_PHONEMES);
+        } else
+#endif
+        {
+            status = esp_mn_commands_add(i + 1, command.c_str());
+        }
+        if (status != ESP_OK) {
+            ESP_LOGE(TAG, "Cannot register MultiNet command %s: %s", command.c_str(),
+                     esp_err_to_name(status));
+            return false;
+        }
+    }
+    if (esp_mn_commands_update() != nullptr) {
+        ESP_LOGE(TAG, "MultiNet rejected the command list");
+        return false;
+    }
+
     multinet_->print_active_speech_commands(multinet_model_data_);
 #if CONFIG_SEND_WAKE_WORD_DATA
     if (!wake_word_audio_cache_.Initialize(16000 * 2)) {

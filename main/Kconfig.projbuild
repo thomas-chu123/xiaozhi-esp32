@@ -1068,6 +1068,14 @@ config CUSTOM_WAKE_WORD_DISPLAY
     help
         Greeting sent to the server after wake word detection
 
+config CUSTOM_WAKE_WORD_PHONEMES
+    string "English MultiNet7 wake word phonemes"
+    depends on USE_CUSTOM_WAKE_WORD && SR_MN_EN_MULTINET7_QUANT
+    default ""
+    help
+        Optional ESP-SR phoneme string for the configured command.
+        Leave empty to use automatic pronunciation.
+
 config CUSTOM_WAKE_WORD_THRESHOLD
     int "Custom Wake Word Threshold (%)"
     default 20

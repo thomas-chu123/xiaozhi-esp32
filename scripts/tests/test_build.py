@@ -1741,6 +1741,7 @@ class LanguageBuildTests(unittest.TestCase):
                             self.assertIn("CONFIG_USE_CUSTOM_WAKE_WORD=y", fragment)
                             self.assertIn("CONFIG_SR_MN_EN_MULTINET7_QUANT=y", fragment)
                             self.assertIn('CONFIG_CUSTOM_WAKE_WORD="hi kira"', fragment)
+                            self.assertIn('CONFIG_CUSTOM_WAKE_WORD_PHONEMES="hi KmRc"', fragment)
                             self.assertIn('CONFIG_CUSTOM_WAKE_WORD_DISPLAY="Hi, Kira"', fragment)
                             validate.assert_any_call(
                                 ["CONFIG_USE_CUSTOM_WAKE_WORD", "CONFIG_SR_MN_EN_MULTINET7_QUANT"],

@@ -1730,6 +1730,8 @@ def build_board(
             wake_word_options = [f"{symbol}=y" for symbol in wake_word_symbols]
             wake_word_options.extend([
                 'CONFIG_CUSTOM_WAKE_WORD="hi kira"',
+                # HH AY / K IY R AH. Flite drops the IY in Kira on this model.
+                'CONFIG_CUSTOM_WAKE_WORD_PHONEMES="hi KmRc"',
                 'CONFIG_CUSTOM_WAKE_WORD_DISPLAY="Hi, Kira"',
             ])
         else:
