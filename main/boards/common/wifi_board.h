@@ -12,6 +12,7 @@ protected:
     bool in_config_mode_ = false;
     NetworkEventCallback network_event_callback_ = nullptr;
 
+    virtual void AddBatteryStatus(cJSON* root);
     virtual std::string GetBoardJson() override;
 
     /**

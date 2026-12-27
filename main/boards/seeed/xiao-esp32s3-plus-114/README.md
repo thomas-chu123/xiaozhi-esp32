@@ -107,3 +107,9 @@ Seeeduino 的序列監控視窗使用 115200 baud。若看到 `D3 stuck low`，�
 | 2 小時 | 由淺眠計時器喚醒後轉入深眠 | USR3（GPIO 11），重新開機 |
 
 時間固定。開機時若 Wi-Fi 設定的 sleep_mode 關閉，停用全部階段。若只關閉 deep_sleep，淺眠會持續到按鍵喚醒。實機驗證時應分別測試熄屏後語音喚醒、三鍵淺眠喚醒、Wi-Fi 重連後對話及 USR3 深眠喚醒。
+
+## 電池狀態
+
+D16 只能量測分壓。每隔至少 5 秒取 9 次讀值的中位數，平滑後依電壓曲線估算百分比。約 6 分鐘後，若前後兩段平均電壓都上升，且首尾相差至少 5 mV，才推測正在充電。每 12 筆記錄一次 XiaoBattery 電壓。
+
+此板的 self.get_device_status 回傳 battery.level、voltage_mv、charging 和 status。charging 為 true 表示推測充電，null 表示無法確認。讀取失敗只回傳 status。接近滿電、負載改變或只有 USB 供電時，請以充電指示燈及實測為準。

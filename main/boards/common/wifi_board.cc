@@ -296,6 +296,18 @@ void WifiBoard::SetPowerSaveLevel(PowerSaveLevel level) {
     WifiManager::GetInstance().SetPowerSaveLevel(wifi_level);
 }
 
+void WifiBoard::AddBatteryStatus(cJSON* root) {
+    auto& board = Board::GetInstance();
+    int level = 0;
+    bool charging = false, discharging = false;
+    if (board.GetBatteryLevel(level, charging, discharging)) {
+        auto battery = cJSON_CreateObject();
+        cJSON_AddNumberToObject(battery, "level", level);
+        cJSON_AddBoolToObject(battery, "charging", charging);
+        cJSON_AddItemToObject(root, "battery", battery);
+    }
+}
+
 std::string WifiBoard::GetDeviceStatusJson() {
     auto& board = Board::GetInstance();
     auto root = cJSON_CreateObject();
@@ -319,15 +331,7 @@ std::string WifiBoard::GetDeviceStatusJson() {
     }
     cJSON_AddItemToObject(root, "screen", screen);
 
-    // Battery
-    int level = 0;
-    bool charging = false, discharging = false;
-    if (board.GetBatteryLevel(level, charging, discharging)) {
-        auto battery = cJSON_CreateObject();
-        cJSON_AddNumberToObject(battery, "level", level);
-        cJSON_AddBoolToObject(battery, "charging", charging);
-        cJSON_AddItemToObject(root, "battery", battery);
-    }
+    AddBatteryStatus(root);
 
     // Network
     auto& wifi = WifiManager::GetInstance();

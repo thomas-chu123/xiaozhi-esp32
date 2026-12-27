@@ -1,4 +1,6 @@
 #include <driver/spi_master.h>
+#include <esp_adc/adc_cali_scheme.h>
+#include <esp_adc/adc_oneshot.h>
 #include <esp_lcd_panel_io.h>
 #include <esp_lcd_panel_ops.h>
 #include <esp_lcd_panel_vendor.h>
@@ -6,8 +8,10 @@
 #include <wifi_manager.h>
 #include <algorithm>
 #include <atomic>
-#include "adc_battery_monitor.h"
+#include <mutex>
+#include "adc_battery_estimation.h"
 #include "application.h"
+#include "battery_trend.h"
 #include "button.h"
 #include "codecs/no_audio_codec.h"
 #include "config.h"
@@ -234,13 +238,96 @@ public:
         static PwmBacklight light(bl, false);
         return &light;
     }
+    struct Battery {
+        std::mutex mutex;
+        BatteryTrend trend;
+        adc_oneshot_unit_handle_t unit = nullptr;
+        adc_cali_handle_t cal = nullptr;
+
+        Battery() {
+            adc_oneshot_unit_init_cfg_t cfg{};
+            cfg.unit_id = ADC_UNIT_1;
+            if (adc_oneshot_new_unit(&cfg, &unit) != ESP_OK)
+                return;
+            adc_oneshot_chan_cfg_t channel{};
+            channel.atten = ADC_ATTEN_DB_12;
+            channel.bitwidth = ADC_BITWIDTH_DEFAULT;
+            adc_cali_curve_fitting_config_t calibration{ADC_UNIT_1, ADC_CHANNEL_9, channel.atten,
+                                                        channel.bitwidth};
+            if (adc_oneshot_config_channel(unit, ADC_CHANNEL_9, &channel) != ESP_OK ||
+                adc_cali_create_scheme_curve_fitting(&calibration, &cal) != ESP_OK) {
+                adc_oneshot_del_unit(unit);
+                unit = nullptr;
+            }
+        }
+
+        bool Read(int& level, bool& charging, int& mv) {
+            std::lock_guard lock(mutex);
+            if (!unit)
+                return false;
+            auto now = esp_timer_get_time();
+            if (trend.last < 0 || now - trend.last >= BatteryTrend::interval) {
+                int samples[9];
+                for (auto& value : samples) {
+                    if (adc_oneshot_get_calibrated_result(unit, cal, ADC_CHANNEL_9, &value) !=
+                        ESP_OK)
+                        return false;
+                }
+                std::sort(samples, samples + 9);
+                // D16, 316k/160k divider.
+                int sample = (samples[4] * 476 + 80) / 160;
+                if (sample < 2000 || sample > 4400)
+                    return false;
+                trend.Update(now, sample);
+                if (!trend.count)
+                    ESP_LOGI("XiaoBattery", "%d mV, rising=%d", trend.mv, trend.rising);
+            }
+            mv = trend.mv;
+            charging = trend.rising;
+            float volts = mv / 1000.0f;
+            level = 0;
+            for (int i = 1; i < DEFAULT_POINTS_COUNT; ++i) {
+                auto high = default_battery_points[i - 1];
+                auto low = default_battery_points[i];
+                if (volts < low.voltage)
+                    continue;
+                float fraction =
+                    std::min(1.f, (volts - low.voltage) / (high.voltage - low.voltage));
+                level = low.capacity + fraction * (high.capacity - low.capacity) + 0.5f;
+                break;
+            }
+            return true;
+        }
+    } battery_;
+
     bool GetBatteryLevel(int& level, bool& charging, bool& discharging) override {
-        // D16 = GPIO10 = ADC1_CH9. No dedicated charge-status line.
-        static AdcBatteryMonitor battery(ADC_UNIT_1, ADC_CHANNEL_9, 316.0f, 160.0f);
-        level = battery.GetBatteryLevel();
-        charging = battery.IsCharging();
-        discharging = battery.IsDischarging();
+        int mv;
+        if (!battery_.Read(level, charging, mv))
+            return false;
+        discharging = !charging;
         return true;
+    }
+
+    void AddBatteryStatus(cJSON* root) override {
+        auto battery = cJSON_AddObjectToObject(root, "battery");
+        if (!battery)
+            return;
+        int level, mv;
+        bool rising;
+        if (!battery_.Read(level, rising, mv)) {
+            cJSON_AddStringToObject(battery, "status", "無法讀取電量或確認充電狀態");
+            return;
+        }
+        cJSON_AddNumberToObject(battery, "level", level);
+        cJSON_AddNumberToObject(battery, "voltage_mv", mv);
+        if (rising)
+            cJSON_AddTrueToObject(battery, "charging");
+        else
+            cJSON_AddNullToObject(battery, "charging");
+        cJSON_AddStringToObject(battery, "status",
+                                rising
+                                    ? "電壓持續上升，推測正在充電。電量為估計值。"
+                                    : "無法確認是否正在充電，請查看紅色充電指示燈。電量為估計值。");
     }
 };
 }  // namespace xiao114
