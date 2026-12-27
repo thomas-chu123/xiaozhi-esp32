@@ -5,7 +5,9 @@
 #include <esp_lcd_panel_io.h>
 #include <esp_lcd_panel_ops.h>
 #include <esp_lcd_panel_vendor.h>
+#include <esp_log.h>
 #include <esp_sleep.h>
+#include <esp_system.h>
 #include <wifi_manager.h>
 #include <algorithm>
 #include <atomic>
@@ -24,6 +26,7 @@
 #include "wifi_board.h"
 
 namespace xiao114 {
+constexpr char sleep_tag[] = "XiaoSleep";
 #if CONFIG_USE_DEFAULT_MESSAGE_STYLE
 class RobotCodec : public NoAudioCodecSimplexPdm {
     RobotDisplay& display_;
@@ -52,6 +55,7 @@ public:
 class PowerButton : public Button {
     static constexpr uint16_t hold_ms = 5000;
     bool pending_ = false;
+    bool wake_press_ = false;
 
     static void PowerOff() {
         ESP_ERROR_CHECK(rtc_gpio_pullup_en(usr3));
@@ -74,11 +78,15 @@ class PowerButton : public Button {
     }
 
 public:
+    void SetWakePress(bool wake) { wake_press_ = wake; }
+
     PowerButton() : Button(CheckWake(), false, hold_ms) {
         OnLongPress([this]() { pending_ = true; });
         // Wait for release so the same press cannot immediately wake the chip.
         OnPressUp([this]() {
-            if (pending_) {
+            if (wake_press_) {
+                pending_ = false;
+            } else if (pending_) {
                 pending_ = false;
                 Application::GetInstance().Schedule(PowerOff);
             }
@@ -95,7 +103,9 @@ class Xiao114 : public WifiBoard {
     Stage stage_ = Stage::Active;
     esp_timer_handle_t tick_ = nullptr;
     std::atomic<bool> pressed_{false};
-    bool sleeping_ = false;
+    std::atomic<bool> sleeping_{false};
+    std::atomic<TickType_t> resumed_{0};
+    bool verify_backlight_ = false;
 
     static bool ButtonHeld() {
         return !gpio_get_level(usr1) || !gpio_get_level(usr2) || !gpio_get_level(usr3);
@@ -105,11 +115,16 @@ class Xiao114 : public WifiBoard {
         if (stage_ == next)
             return;
         stage_ = next;
+        ESP_LOGI(sleep_tag, "Display %s",
+                 next == Stage::Active ? "restore"
+                 : next == Stage::Dim  ? "dim"
+                                       : "off");
 #if CONFIG_USE_DEFAULT_MESSAGE_STYLE
         display_->PauseFace(next == Stage::Dark);
 #endif
         if (next == Stage::Active) {
             GetBacklight()->RestoreBrightness();
+            ESP_LOGI(sleep_tag, "Brightness restore requested");
             if (Application::GetInstance().GetDeviceState() == kDeviceStateIdle)
                 display_->SetEmotion("neutral");
         } else if (next == Stage::Dim) {
@@ -128,44 +143,92 @@ class Xiao114 : public WifiBoard {
     // Run Wi-Fi teardown and manual sleep outside the application and timer tasks.
     void Sleep() {
         auto& wifi = WifiManager::GetInstance();
+        auto start = esp_timer_get_time();
+        ESP_LOGI(sleep_tag, "Stopping Wi-Fi");
         wifi.StopStation();
+        ESP_LOGI(sleep_tag, "StopStation returned after %lld ms",
+                 (esp_timer_get_time() - start) / 1000);
         auto idle = []() {
             return Application::GetInstance().GetDeviceState() == kDeviceStateIdle &&
                    Application::GetInstance().GetAudioService().IsIdle();
         };
         bool armed = true;
-        for (auto pin : {usr1, usr2, usr3})
-            armed &= gpio_wakeup_enable(pin, GPIO_INTR_LOW_LEVEL) == ESP_OK;
-        armed &= esp_sleep_enable_gpio_wakeup() == ESP_OK;
+        auto check = [&armed](const char* operation, esp_err_t result) {
+            if (result != ESP_OK) {
+                ESP_LOGE(sleep_tag, "%s failed: %s", operation, esp_err_to_name(result));
+                armed = false;
+            }
+        };
+        for (auto pin : {usr1, usr2, usr3}) {
+            auto err = gpio_wakeup_enable(pin, GPIO_INTR_LOW_LEVEL);
+            ESP_LOGI(sleep_tag, "GPIO %d low wake: %s", pin, esp_err_to_name(err));
+            check("gpio_wakeup_enable", err);
+        }
+        check("GPIO wake", esp_sleep_enable_gpio_wakeup());
         bool deep = IsDeepSleepPowerOffEnabled();
         auto remaining = idle_.Remaining(esp_timer_get_time());
         if (deep)
-            armed &= remaining > 0 && esp_sleep_enable_timer_wakeup(remaining) == ESP_OK;
+            check("timer wake",
+                  remaining > 0 ? esp_sleep_enable_timer_wakeup(remaining) : ESP_ERR_INVALID_ARG);
         bool timed_out = false;
-        if (armed && !pressed_.load() && !ButtonHeld() && idle() &&
-            esp_light_sleep_start() == ESP_OK) {
+        ESP_LOGI(sleep_tag, "Preparing light sleep, deep=%d remaining=%lld s", deep,
+                 remaining / IdlePolicy::second);
+        if (armed && !pressed_.load() && !ButtonHeld() && idle()) {
+            start = esp_timer_get_time();
+            auto err = esp_light_sleep_start();
+            auto causes = err == ESP_OK ? esp_sleep_get_wakeup_causes() : 0U;
+            // The button driver can report the first debounced press after recovery.
+            resumed_ = xTaskGetTickCount();
+            ESP_LOGI(sleep_tag,
+                     "Light sleep returned %s after %lld ms, causes=0x%lx GPIO=%d timer=%d USR "
+                     "levels=%d/%d/%d",
+                     esp_err_to_name(err), (esp_timer_get_time() - start) / 1000,
+                     (unsigned long)causes, !!(causes & (1UL << ESP_SLEEP_WAKEUP_GPIO)),
+                     !!(causes & (1UL << ESP_SLEEP_WAKEUP_TIMER)), gpio_get_level(usr1),
+                     gpio_get_level(usr2), gpio_get_level(usr3));
             // A simultaneous GPIO wake takes precedence over the timer.
-            auto causes = esp_sleep_get_wakeup_causes();
             timed_out = deep && (causes & (1UL << ESP_SLEEP_WAKEUP_TIMER)) &&
                         !(causes & (1UL << ESP_SLEEP_WAKEUP_GPIO));
+        } else {
+            ESP_LOGW(sleep_tag, "Sleep cancelled: armed=%d pressed=%d held=%d idle=%d", armed,
+                     pressed_.load(), ButtonHeld(), idle());
         }
         if (deep)
-            esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_TIMER);
-        esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_GPIO);
+            check("disable timer", esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_TIMER));
+        check("disable GPIO", esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_GPIO));
         for (auto pin : {usr1, usr2, usr3})
-            gpio_wakeup_disable(pin);
-        if (IdlePolicy::EnterDeep(timed_out, pressed_.load() || ButtonHeld(), idle()))
+            check("disable pin", gpio_wakeup_disable(pin));
+        if (IdlePolicy::EnterDeep(timed_out, pressed_.load() || ButtonHeld(), idle())) {
+            ESP_LOGI(sleep_tag, "Entering automatic deep sleep");
             TryPowerOffDeepSleep(usr3);
+            ESP_LOGW(sleep_tag, "Deep sleep skipped");
+        }
 
         Application::GetInstance().Schedule([this]() {
             sleeping_ = false;
             ResetIdle();
+            verify_backlight_ = true;
             ESP_ERROR_CHECK(esp_timer_start_once(tick_, IdlePolicy::second));
         });
-        wifi.StartStation();
+        if (!wifi.IsConfigMode()) {
+            ESP_LOGI(sleep_tag, "Requesting Wi-Fi restart");
+            wifi.StartStation();
+            ESP_LOGI(sleep_tag, "StartStation returned, connected=%d", wifi.IsConnected());
+        } else {
+            ESP_LOGW(sleep_tag, "Skipping restart in Wi-Fi config mode");
+        }
     }
 
     void CheckIdle() {
+        if (verify_backlight_) {
+            verify_backlight_ = false;
+            auto brightness = GetBacklight()->brightness();
+            ESP_LOGI(sleep_tag, "Backlight after wake: %u%%", static_cast<unsigned>(brightness));
+            if (brightness == 0) {
+                ESP_LOGW(sleep_tag, "Retrying brightness restore");
+                GetBacklight()->RestoreBrightness();
+            }
+        }
         bool idle = !pressed_.exchange(false) && !ButtonHeld() &&
                     Application::GetInstance().CanEnterSleepMode();
         auto now = esp_timer_get_time();
@@ -181,6 +244,7 @@ class Xiao114 : public WifiBoard {
                     },
                     "xiao_sleep", 6144, this, 4, nullptr) == pdPASS)
                 return;
+            ESP_LOGE(sleep_tag, "Cannot create sleep task");
             sleeping_ = false;
             ResetIdle();
         } else {
@@ -191,13 +255,28 @@ class Xiao114 : public WifiBoard {
 
     void InitIdle() {
         Settings settings("wifi", false);
+        ESP_LOGI(sleep_tag, "Boot reset=%d wake=0x%lx sleep_mode=%d", esp_reset_reason(),
+                 (unsigned long)esp_sleep_get_wakeup_causes(),
+                 settings.GetBool("sleep_mode", true));
         if (!settings.GetBool("sleep_mode", true))
             return;
         for (auto button : {&talk_, &down_, static_cast<Button*>(&up_)}) {
-            button->OnPressDown([this]() {
+            button->OnPressDown([this, button]() {
                 pressed_ = true;
-                Application::GetInstance().Schedule([this]() {
-                    if (!sleeping_)
+                if (button == &up_) {
+                    auto elapsed = xTaskGetTickCount() - resumed_.load();
+                    up_.SetWakePress(sleeping_ || elapsed < pdMS_TO_TICKS(150));
+                }
+                Application::GetInstance().Schedule([this, button]() {
+                    ESP_LOGI(sleep_tag, "USR%d pressed, sleep task=%d",
+                             button == &talk_   ? 1
+                             : button == &down_ ? 2
+                                                : 3,
+                             sleeping_.load());
+                    // The sleep worker still reads idle_.since until it schedules recovery.
+                    if (sleeping_)
+                        ShowStage(Stage::Active);
+                    else
                         ResetIdle();
                 });
             });

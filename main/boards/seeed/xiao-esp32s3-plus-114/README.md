@@ -119,3 +119,18 @@ Seeeduino 的序列監控視窗使用 115200 baud。若看到 `D3 stuck low`，�
 D16 只能量測分壓。每隔至少 5 秒取 9 次讀值的中位數，平滑後依電壓曲線估算百分比。約 6 分鐘後，若前後兩段平均電壓都上升，且首尾相差至少 5 mV，才推測正在充電。每 12 筆記錄一次 XiaoBattery 電壓。
 
 此板的 self.get_device_status 回傳 battery.level、voltage_mv、charging 和 status。charging 為 true 表示推測充電，null 表示無法確認。讀取失敗只回傳 status。接近滿電、負載改變或只有 USB 供電時，請以充電指示燈及實測為準。
+
+## macOS 睡眠診斷
+
+在專案根目錄執行。使用已安裝 pyserial 的 ESP-IDF Python，以下為本機 ESP-IDF 6.1.1 路徑。若已用 screen 監控同一序列埠，先在該視窗按 Ctrl+A，再按 K 和 Y 結束。只做 detach 仍會佔用序列埠。
+
+```sh
+~/.espressif/tools/python/v6.1.1/venv/bin/python3 scripts/xiao_monitor.py | tee -a "$HOME/xiao-$(date +%Y%m%d-%H%M%S).log"
+```
+
+監控程式自動尋找 Espressif USB Serial/JTAG（303A:1001），斷線後每秒重試。若有多個符合的裝置，在腳本名稱後加上指定的 /dev/cu.usbmodem… 路徑。按 Ctrl+C 結束。日誌可能含 SSID 或對話內容，分享前請遮蔽。
+
+- 搜尋 XiaoSleep。核對 Stopping Wi-Fi、StopStation returned、三個 GPIO 的 ESP_OK 和 Preparing light sleep。若看到 Sleep cancelled，請查看按鍵與閒置狀態。
+- 每輪淺眠短按一顆 USR。Light sleep returned 的 GPIO=1 表示 GPIO 喚醒，USR 電位是返回時的快照，短按可能已放開。原生 USB 可能在睡眠時斷線，重連前的訊息可能遺失。
+- Backlight after wake 是一秒後的軟體亮度，仍需目視確認。StartStation returned 只代表呼叫返回，請以 WifiBoard 的 Connected to WiFi 確認連線成功。
+- 另測 USR3 持續按住超過五秒再放開，確認淺眠喚醒不會立即關機。待機後重新長按仍應可手動關機。測試兩小時自動深眠時，應能短按 USR3 重新開機。
