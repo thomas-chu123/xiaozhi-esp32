@@ -24,6 +24,8 @@ Read the closest existing implementation before adding a new one. Prefer the nar
 
 ## Required Rules
 
+- 本專案的 ESP32-S3 韌體使用繁體中文（`zh-TW`）介面，喚醒詞固定為「Hi, Kira」。除非使用者明確指示，禁止更改介面語言、實際辨識詞或顯示文字。建置前後都要核對這些設定。
+
 - Never flash, erase, restore, upload firmware to, or otherwise write the flash of the XIAO ESP32-S3 Plus or Arduino/Seeeduino unless the user explicitly requests or approves that operation for the specific board. This applies to scripts, direct tools, IDE uploads, OTA, and tests. Permission for one board does not cover the other. Building, preparing scripts, and verifying firmware do not authorize writing. Never supply a flash confirmation without that permission.
 - Preserve unrelated worktree changes and keep patches focused.
 - A build must export exactly one board factory through `DECLARE_BOARD(...)`.

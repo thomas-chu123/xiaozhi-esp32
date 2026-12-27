@@ -1631,8 +1631,8 @@ def build_board(
         config_filename: config.json name (default: config.json)
         name_filter: build["name"] to compile
         create_zip: package merged-binary.bin under releases/ when true
-        language: optional locale such as zh-CN; defaults to en-US when omitted
-        wake_word: optional model/alias; otherwise selected from language and board support
+        language: optional locale such as zh-CN; defaults to zh-TW on ESP32-S3 and en-US elsewhere
+        wake_word: optional model/alias; otherwise use target and language defaults
         build_options: optional semantic, board-validated option values
     """
     cfg_path = _BOARDS_DIR / Path(board_type) / config_filename
@@ -1707,8 +1707,9 @@ def build_board(
         ]
         build_option_sdkconfig: list[str] = []
         selected_build_options: Optional[dict[str, object]] = None
+        default_language = "zh-TW" if target == "esp32s3" else _DEFAULT_LANGUAGE
         selected_language, option = _language_sdkconfig_option(
-            _DEFAULT_LANGUAGE if language is None else language
+            default_language if language is None else language
         )
         user_options.append(option)
         validation_symbols.append(
@@ -1722,11 +1723,21 @@ def build_board(
                 requested_wake_word = (
                     "nihaoxiaozhi" if selected_language in {"zh-CN", "zh-TW"} else "hiesp"
                 )
-        (
-            selected_wake_word,
-            wake_word_options,
-            wake_word_symbols,
-        ) = _wake_word_sdkconfig_options(requested_wake_word, target)
+        if target == "esp32s3" and wake_word_supported and wake_word is None:
+            # WakeNet's Hey Kira model uses a different greeting.
+            selected_wake_word = "mn7_en"
+            wake_word_symbols = ["CONFIG_USE_CUSTOM_WAKE_WORD", "CONFIG_SR_MN_EN_MULTINET7_QUANT"]
+            wake_word_options = [f"{symbol}=y" for symbol in wake_word_symbols]
+            wake_word_options.extend([
+                'CONFIG_CUSTOM_WAKE_WORD="hi kira"',
+                'CONFIG_CUSTOM_WAKE_WORD_DISPLAY="Hi, Kira"',
+            ])
+        else:
+            (
+                selected_wake_word,
+                wake_word_options,
+                wake_word_symbols,
+            ) = _wake_word_sdkconfig_options(requested_wake_word, target)
         if selected_wake_word != "disabled" and not wake_word_supported:
             raise ValueError(
                 f"Wake-word detection is disabled or unsupported for {final_name!r}; "
@@ -1899,7 +1910,7 @@ def main(argv: Optional[list[str]] = None) -> None:
         "--language",
         metavar="LOCALE",
         help=(
-            f"Firmware language locale (default: {_DEFAULT_LANGUAGE}), "
+            f"Firmware language locale (ESP32-S3: zh-TW, others: {_DEFAULT_LANGUAGE}), "
             "for example zh-CN or en-US"
         ),
     )
@@ -1908,7 +1919,7 @@ def main(argv: Optional[list[str]] = None) -> None:
         metavar="MODEL",
         help=(
             "Wake-word model (for example wn9_jarvis_tts), "
-            "'nihaoxiaozhi', 'hiesp', or 'disabled'. Defaults to nihaoxiaozhi "
+            "'nihaoxiaozhi', 'hiesp', or 'disabled'. Defaults to Hi, Kira on ESP32-S3, otherwise nihaoxiaozhi "
             "for zh-CN/zh-TW and hiesp otherwise; disabled on unsupported boards"
         ),
     )
