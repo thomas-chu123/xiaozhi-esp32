@@ -1,3 +1,4 @@
+#include <driver/rtc_io.h>
 #include <driver/spi_master.h>
 #include <esp_adc/adc_cali_scheme.h>
 #include <esp_adc/adc_oneshot.h>
@@ -47,8 +48,47 @@ public:
 };
 #endif
 
+// Manual power-off uses EXT0 so automatic idle sleep (EXT1) keeps its single-press wake.
+class PowerButton : public Button {
+    static constexpr uint16_t hold_ms = 5000;
+    bool pending_ = false;
+
+    static void PowerOff() {
+        ESP_ERROR_CHECK(rtc_gpio_pullup_en(usr3));
+        ESP_ERROR_CHECK(rtc_gpio_pulldown_dis(usr3));
+        ESP_ERROR_CHECK(esp_sleep_enable_ext0_wakeup(usr3, 0));
+        esp_deep_sleep_start();
+    }
+
+    // Check the RTC input before the button driver takes ownership of the pin.
+    static gpio_num_t CheckWake() {
+        if (esp_sleep_get_wakeup_causes() & (1UL << ESP_SLEEP_WAKEUP_EXT0)) {
+            const auto start = esp_timer_get_time();
+            while (!rtc_gpio_get_level(usr3))
+                vTaskDelay(1);
+            if (esp_timer_get_time() - start < hold_ms * 1000LL)
+                PowerOff();
+            ESP_ERROR_CHECK(rtc_gpio_deinit(usr3));
+        }
+        return usr3;
+    }
+
+public:
+    PowerButton() : Button(CheckWake(), false, hold_ms) {
+        OnLongPress([this]() { pending_ = true; });
+        // Wait for release so the same press cannot immediately wake the chip.
+        OnPressUp([this]() {
+            if (pending_) {
+                pending_ = false;
+                Application::GetInstance().Schedule(PowerOff);
+            }
+        });
+    }
+};
+
 class Xiao114 : public WifiBoard {
-    Button talk_{usr1}, down_{usr2}, up_{usr3};
+    PowerButton up_;
+    Button talk_{usr1}, down_{usr2};
     RobotDisplay* display_ = nullptr;
 
     IdlePolicy idle_;
@@ -153,7 +193,7 @@ class Xiao114 : public WifiBoard {
         Settings settings("wifi", false);
         if (!settings.GetBool("sleep_mode", true))
             return;
-        for (auto button : {&talk_, &down_, &up_}) {
+        for (auto button : {&talk_, &down_, static_cast<Button*>(&up_)}) {
             button->OnPressDown([this]() {
                 pressed_ = true;
                 Application::GetInstance().Schedule([this]() {

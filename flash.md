@@ -1,7 +1,7 @@
 # XIAO
-./scripts/xiao_backup_flash.sh /dev/cu.usbmodem21201
-./scripts/xiao_check_flash.sh /dev/cu.usbmodem21201 build
-./scripts/xiao_burn_flash.sh /dev/cu.usbmodem21201 build
+./scripts/xiao_backup_flash.sh /dev/cu.usbmodem212101
+./scripts/xiao_check_flash.sh /dev/cu.usbmodem212101 build
+./scripts/xiao_burn_flash.sh /dev/cu.usbmodem212101 build
 
 # Arduino
 ./scripts/arduino_backup_flash.sh /dev/cu.usbserial-AH00ZNMW
