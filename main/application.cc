@@ -20,7 +20,19 @@
 #include <cstring>
 #include <limits>
 
+#if CONFIG_LANGUAGE_ZH_TW
+#include "zh_tw/chat_text.h"
+#endif
+
 #define TAG "Application"
+
+static std::string PrepareChatText(const char* text) {
+    std::string message(text);
+#if CONFIG_LANGUAGE_ZH_TW
+    zh_tw::ConvertChatText(message);
+#endif
+    return message;
+}
 
 Application::Application() : notify_player_(audio_service_) {
     event_group_ = xEventGroupCreate();
@@ -766,12 +778,13 @@ void Application::InitializeProtocol() {
                     if (!TextGlyphPayload::Parse(root, glyphs, bpp)) {
                         glyphs.clear();
                     }
-                    ESP_LOGI(TAG, "<< %s", text->valuestring);
-                    Schedule([display, message = std::string(text->valuestring),
-                              glyphs = std::move(glyphs), bpp]() {
-                        display->AddTextGlyphs(glyphs, bpp);
-                        display->SetChatMessage("assistant", message.c_str());
-                    });
+                    auto message = PrepareChatText(text->valuestring);
+                    ESP_LOGI(TAG, "<< %s", message.c_str());
+                    Schedule(
+                        [display, message = std::move(message), glyphs = std::move(glyphs), bpp]() {
+                            display->AddTextGlyphs(glyphs, bpp);
+                            display->SetChatMessage("assistant", message.c_str());
+                        });
                 }
             }
         } else if (strcmp(type->valuestring, "stt") == 0) {
@@ -782,12 +795,13 @@ void Application::InitializeProtocol() {
                 if (!TextGlyphPayload::Parse(root, glyphs, bpp)) {
                     glyphs.clear();
                 }
-                ESP_LOGI(TAG, ">> %s", text->valuestring);
-                Schedule([display, message = std::string(text->valuestring),
-                          glyphs = std::move(glyphs), bpp]() {
-                    display->AddTextGlyphs(glyphs, bpp);
-                    display->SetChatMessage("user", message.c_str());
-                });
+                auto message = PrepareChatText(text->valuestring);
+                ESP_LOGI(TAG, ">> %s", message.c_str());
+                Schedule(
+                    [display, message = std::move(message), glyphs = std::move(glyphs), bpp]() {
+                        display->AddTextGlyphs(glyphs, bpp);
+                        display->SetChatMessage("user", message.c_str());
+                    });
             }
         } else if (strcmp(type->valuestring, "llm") == 0) {
             auto emotion = cJSON_GetObjectItem(root, "emotion");
