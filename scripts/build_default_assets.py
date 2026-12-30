@@ -968,6 +968,7 @@ def build_assets_integrated(wakenet_model_paths, multinet_model_paths, text_font
 def main():
     parser = argparse.ArgumentParser(description='Build default assets based on configuration')
     parser.add_argument('--sdkconfig', required=True, help='Path to sdkconfig file')
+    parser.add_argument('--zh_tw_supplement', help='XIAO Traditional Chinese 20px glyphs')
     parser.add_argument('--builtin_text_font', help='Builtin text font name (e.g., font_noto_sans_basic_16_4)')
     parser.add_argument('--emoji_collection', help='Default emoji collection name (e.g., noto-color-emoji_32)')
     parser.add_argument('--output', required=True, help='Output path for assets.bin')
@@ -1042,6 +1043,9 @@ def main():
     
     # Get text font path if needed
     text_font_path = get_text_font_path(args.builtin_text_font, args.noto_fonts_path)
+    if args.zh_tw_supplement:
+        from extend_zh_tw_font import extend_font
+        text_font_path = extend_font(text_font_path, args.zh_tw_supplement, os.path.dirname(args.output))
     font_bundle_id = None
     if text_font_path:
         manifest_path = os.path.join(args.noto_fonts_path, "manifest.json")

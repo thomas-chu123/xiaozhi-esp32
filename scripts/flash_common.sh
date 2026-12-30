@@ -107,6 +107,9 @@ if [[ $board == xiao ]]; then
             grep -q '"BOARD_TYPE_SEEED_XIAO_ESP32S3_PLUS_114": true' config/sdkconfig.json ||
                 die "Build is not for XIAO ESP32-S3 Plus 1.14"
             images=(@flash_args)
+            if [[ $action == burn ]]; then
+                "${esp[0]}" "$root/scripts/xiao_versions.py" "$port"
+            fi
             ;;
         *.bin) images=(0x0 "$file") ;;
         *) die "Expected build or a full 16 MiB .bin" ;;

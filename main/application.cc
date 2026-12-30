@@ -109,6 +109,10 @@ Application::~Application() {
 bool Application::SetDeviceState(DeviceState state) { return state_machine_.TransitionTo(state); }
 
 void Application::Initialize() {
+#if CONFIG_LANGUAGE_ZH_TW
+    ESP_LOGI(TAG, "Language: %s | Traditional Chinese conversion enabled | Wake word: %s",
+             Lang::CODE, CONFIG_WAKE_WORD_DISPLAY_NAME);
+#endif
     auto& board = Board::GetInstance();
     SetDeviceState(kDeviceStateStarting);
 
@@ -698,7 +702,7 @@ void Application::InitializeProtocol() {
                         continue;
                     }
                     subtitles.push_back({.start_ms = static_cast<uint32_t>(start_ms->valuedouble),
-                                         .text = text->valuestring});
+                                         .text = PrepareChatText(text->valuestring)});
                 }
             }
 
@@ -831,8 +835,11 @@ void Application::InitializeProtocol() {
             auto message = cJSON_GetObjectItem(root, "message");
             auto emotion = cJSON_GetObjectItem(root, "emotion");
             if (cJSON_IsString(status) && cJSON_IsString(message) && cJSON_IsString(emotion)) {
-                Alert(status->valuestring, message->valuestring, emotion->valuestring,
-                      Lang::Sounds::OGG_VIBRATION);
+                Schedule([this, title = PrepareChatText(status->valuestring),
+                          body = PrepareChatText(message->valuestring),
+                          icon = std::string(emotion->valuestring)]() {
+                    Alert(title.c_str(), body.c_str(), icon.c_str(), Lang::Sounds::OGG_VIBRATION);
+                });
             } else {
                 ESP_LOGW(TAG, "Alert command requires status, message and emotion");
             }
@@ -844,7 +851,7 @@ void Application::InitializeProtocol() {
             if (cJSON_IsObject(payload)) {
                 CJsonStringUniquePtr payload_json(cJSON_PrintUnformatted(payload));
                 if (payload_json) {
-                    Schedule([this, display, payload_str = std::string(payload_json.get())]() {
+                    Schedule([this, display, payload_str = PrepareChatText(payload_json.get())]() {
                         display->SetChatMessage("system", payload_str.c_str());
                     });
                 }

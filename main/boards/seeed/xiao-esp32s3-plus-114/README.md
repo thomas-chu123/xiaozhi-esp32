@@ -12,6 +12,10 @@
 python3 scripts/build.py seeed/xiao-esp32s3-plus-114 --name xiao-esp32s3-plus-114 --language zh-TW
 ```
 
+使用 `zh-TW` 時，開機 Console 會顯示 `Traditional Chinese conversion enabled`。AI 回覆、語音辨識、通知字幕與雲端警示在顯示前會套用單字及雙字詞轉換。自訂 JSON 僅轉換顯示用的副本。語音仍由伺服器產生。
+
+此板型的預設資源會把 `main/zh_tw/supplement_20_4.dat` 合併到 20 px 字型，包含「颱」等繁體字。一般建置不需要下載字型。更換 xiaozhi-fonts 時，須核對 CBIN 排列、字距與字元順序，並執行 `python3 -m unittest scripts.tests.test_zh_tw_font`。若需更新補充字形，安裝 Pillow 和 fontTools 後，以 `python3 scripts/generate_zh_tw_font.py <字型路徑>` 讀取 [Noto Sans TC](https://github.com/google/fonts/tree/main/ofl/notosanstc) 的可變字型。授權見 `main/zh_tw/OFL.txt`。
+
 VS Code 的 Target 選 esp32s3，Target Board 選 Seeed XIAO ESP32-S3 Plus 1.14 IPS Display。主控台必須選 USB Serial/JTAG，GPIO43、44 用作按鍵。請勿套用其他板型的 OTA 映像。
 
 ## Flash 備份、檢查與燒錄
@@ -28,6 +32,9 @@ VS Code 的 Target 選 esp32s3，Target Board 選 Seeed XIAO ESP32-S3 Plus 1.14 
 備份預設存放在 `backups/`，附 SHA-256。XIAO 完整映像可能含 Wi-Fi 憑證，請妥善保管。檢查時省略第二個參數只查裝置資訊，指定映像才會比對內容。讀取也可能造成重啟。
 
 下列指令會要求輸入 `xiao` 或 `arduino` 才寫入。`build` 使用目前的 `build/flash_args`，包含初始 OTA 資料和資源。`sketch` 重新編譯本板的 `seeeduino_slave`，也可以改用不含 bootloader 的應用程式 `.hex`。
+
+
+版本號沿用根目錄 `CMakeLists.txt` 的 `PROJECT_VER`。發行新版前手動更新並重新建置。關閉序列埠監控後執行燒錄指令，腳本會重啟裝置，依 OTA 開機設定讀取板上版本，並在確認前顯示待燒錄映像檔的版本。更新後可說「Hey, Kira」，再問「目前韌體版本」，透過 `self.get_firmware_version` 查詢執行中的版本。
 
 ```sh
 ./scripts/xiao_burn_flash.sh "$XIAO_PORT" build

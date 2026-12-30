@@ -1464,6 +1464,14 @@ function(build_default_assets_bin)
         endif()
     endif()
 
+    if(CONFIG_BOARD_TYPE_SEEED_XIAO_ESP32S3_PLUS_114 AND CONFIG_LANGUAGE_ZH_TW)
+        set(TW_SUPPLEMENT "${PROJECT_DIR}/main/zh_tw/supplement_20_4.dat")
+        list(APPEND BUILD_ARGS "--zh_tw_supplement" "${TW_SUPPLEMENT}")
+        list(APPEND DEFAULT_ASSETS_DEPENDENCIES
+            "${TW_SUPPLEMENT}" "${PROJECT_DIR}/scripts/extend_zh_tw_font.py"
+            "${NOTO_FONTS_PATH}/charsets/common.json")
+    endif()
+
     # Add default emoji collection if defined
     if(DEFAULT_EMOJI_COLLECTION)
         list(APPEND BUILD_ARGS "--emoji_collection" "${DEFAULT_EMOJI_COLLECTION}")

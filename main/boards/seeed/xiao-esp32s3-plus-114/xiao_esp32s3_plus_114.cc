@@ -2,6 +2,7 @@
 #include <driver/spi_master.h>
 #include <esp_adc/adc_cali_scheme.h>
 #include <esp_adc/adc_oneshot.h>
+#include <esp_app_desc.h>
 #include <esp_lcd_panel_io.h>
 #include <esp_lcd_panel_ops.h>
 #include <esp_lcd_panel_vendor.h>
@@ -21,6 +22,7 @@
 #include "deep_sleep_power.h"
 #include "grove_scanner.h"
 #include "idle_policy.h"
+#include "mcp_server.h"
 #include "robot_display.h"
 #include "settings.h"
 #include "wifi_board.h"
@@ -333,6 +335,12 @@ class Xiao114 : public WifiBoard {
 public:
     Xiao114() {
         InitDisplay();
+        McpServer::GetInstance().AddTool(
+            "self.get_firmware_version",
+            "詢問「目前韌體版本」或 Kira 的版本時，呼叫此工具並完整讀出版本號。", PropertyList(),
+            [](const PropertyList&) -> ReturnValue {
+                return std::string("目前韌體版本是 ") + esp_app_get_description()->version;
+            });
         InitGroveScanner();
         GetBacklight()->RestoreBrightness();
         talk_.OnClick([]() { Application::GetInstance().ToggleChatState(); });
