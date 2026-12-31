@@ -1270,6 +1270,10 @@ idf_component_register(SRCS ${SOURCES}
                         ${MAIN_PRIV_REQUIRES_EXTRA}
                     )
 
+if(CONFIG_BOARD_TYPE_SEEED_XIAO_ESP32S3_PLUS_114 AND CONFIG_LOG_VERSION_1 AND CONFIG_LOG_TIMESTAMP_SOURCE_SYSTEM)
+    target_link_options(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_log_system_timestamp")
+endif()
+
 # Keep project-owned C++ on GNU C++23. ESP-IDF 6 may default to a newer
 # dialect; pin the baseline so main/ does not depend on it.
 if(NOT CMAKE_BUILD_EARLY_EXPANSION)

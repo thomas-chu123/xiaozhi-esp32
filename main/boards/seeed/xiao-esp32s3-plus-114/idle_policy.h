@@ -5,7 +5,7 @@ namespace xiao114 {
 enum class Stage { Active, Dim, Dark, Light };
 struct IdlePolicy {
     static constexpr int64_t second = 1000000;
-    static constexpr int64_t deep_after = 7200 * second;
+    static constexpr int64_t deep_after = 8 * 3600 * second;
     int64_t since = -1;
 
     Stage Update(int64_t now, bool idle) {

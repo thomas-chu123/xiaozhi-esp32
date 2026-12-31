@@ -26,6 +26,10 @@ Read the closest existing implementation before adding a new one. Prefer the nar
 
 - 本專案的 ESP32-S3 韌體使用繁體中文（`zh-TW`）介面，喚醒詞固定為「Hey, Kira」，使用 ESP-SR 的 WakeNet9 模型 `wn9_heykira_tts3`。除非使用者明確指示，禁止更改介面語言、實際辨識詞或顯示文字。建置前後都要核對這些設定。
 
+- 每次更新 ESP32 韌體時，建置前必須更新根目錄 `CMakeLists.txt` 的 `PROJECT_VER`。使用者未指定版本時，預設將修訂號加一（例如 `2.6.1` → `2.6.2`）。同一次更新的重複建置無須再次升版。
+- 建置後必須讀取實際待燒錄的應用程式映像檔標頭，確認版本與 `PROJECT_VER` 一致。若建置失敗或版本不符，必須說明原因，不得提示使用者燒錄未驗證的映像檔。
+- 完成韌體更新時，必須在最終回覆主動列出板型、更新前後的韌體版本、映像檔路徑及燒錄狀態。若尚未燒錄，明確提示「請將〈板型〉燒錄至 v〈新版本〉，更新才會生效」。未確認板上版本時，將舊版標為專案原版本。升版與建置不代表取得燒錄授權。
+
 - Never flash, erase, restore, upload firmware to, or otherwise write the flash of the XIAO ESP32-S3 Plus or Arduino/Seeeduino unless the user explicitly requests or approves that operation for the specific board. This applies to scripts, direct tools, IDE uploads, OTA, and tests. Permission for one board does not cover the other. Building, preparing scripts, and verifying firmware do not authorize writing. Never supply a flash confirmation without that permission.
 - Preserve unrelated worktree changes and keep patches focused.
 - A build must export exactly one board factory through `DECLARE_BOARD(...)`.

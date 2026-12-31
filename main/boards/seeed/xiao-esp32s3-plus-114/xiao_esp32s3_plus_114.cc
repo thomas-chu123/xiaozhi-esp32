@@ -12,6 +12,7 @@
 #include <wifi_manager.h>
 #include <algorithm>
 #include <atomic>
+#include <ctime>
 #include <mutex>
 #include "adc_battery_estimation.h"
 #include "application.h"
@@ -26,6 +27,24 @@
 #include "robot_display.h"
 #include "settings.h"
 #include "wifi_board.h"
+
+#if CONFIG_LOG_VERSION_1 && CONFIG_LOG_TIMESTAMP_SOURCE_SYSTEM
+// ESP-IDF Log V1 supplies only HH:MM:SS.sss. Keep early boot on IDF's safe path.
+extern "C" char* __real_esp_log_system_timestamp();
+extern "C" char* __wrap_esp_log_system_timestamp() {
+    if (xTaskGetSchedulerState() == taskSCHEDULER_NOT_STARTED)
+        return __real_esp_log_system_timestamp();
+
+    static thread_local char stamp[20];
+    const auto now = std::time(nullptr);
+    std::tm local{};
+    if (!localtime_r(&now, &local) ||
+        !std::strftime(stamp, sizeof(stamp),
+                       local.tm_year < 120 ? "unsynced %H:%M:%S" : "%Y-%m-%d %H:%M:%S", &local))
+        return __real_esp_log_system_timestamp();
+    return stamp;
+}
+#endif
 
 namespace xiao114 {
 constexpr char sleep_tag[] = "XiaoSleep";
@@ -63,6 +82,7 @@ class PowerButton : public Button {
         ESP_ERROR_CHECK(rtc_gpio_pullup_en(usr3));
         ESP_ERROR_CHECK(rtc_gpio_pulldown_dis(usr3));
         ESP_ERROR_CHECK(esp_sleep_enable_ext0_wakeup(usr3, 0));
+        ESP_LOGI(sleep_tag, "Entering manual deep sleep");
         esp_deep_sleep_start();
     }
 
@@ -117,10 +137,12 @@ class Xiao114 : public WifiBoard {
         if (stage_ == next)
             return;
         stage_ = next;
-        ESP_LOGI(sleep_tag, "Display %s",
+        ESP_LOGI(sleep_tag, "mode=awake display=%s idle=%lld s",
                  next == Stage::Active ? "restore"
                  : next == Stage::Dim  ? "dim"
-                                       : "off");
+                                       : "off",
+                 next == Stage::Active ? 0LL
+                                       : (esp_timer_get_time() - idle_.since) / IdlePolicy::second);
 #if CONFIG_USE_DEFAULT_MESSAGE_STYLE
         display_->PauseFace(next == Stage::Dark);
 #endif
@@ -176,6 +198,8 @@ class Xiao114 : public WifiBoard {
         ESP_LOGI(sleep_tag, "Preparing light sleep, deep=%d remaining=%lld s", deep,
                  remaining / IdlePolicy::second);
         if (armed && !pressed_.load() && !ButtonHeld() && idle()) {
+            ESP_LOGI(sleep_tag, "Entering light sleep idle=%lld s",
+                     (esp_timer_get_time() - idle_.since) / IdlePolicy::second);
             start = esp_timer_get_time();
             auto err = esp_light_sleep_start();
             auto causes = err == ESP_OK ? esp_sleep_get_wakeup_causes() : 0U;
@@ -201,7 +225,8 @@ class Xiao114 : public WifiBoard {
         for (auto pin : {usr1, usr2, usr3})
             check("disable pin", gpio_wakeup_disable(pin));
         if (IdlePolicy::EnterDeep(timed_out, pressed_.load() || ButtonHeld(), idle())) {
-            ESP_LOGI(sleep_tag, "Entering automatic deep sleep");
+            ESP_LOGI(sleep_tag, "Entering automatic deep sleep idle=%lld s",
+                     (esp_timer_get_time() - idle_.since) / IdlePolicy::second);
             TryPowerOffDeepSleep(usr3);
             ESP_LOGW(sleep_tag, "Deep sleep skipped");
         }
@@ -256,6 +281,10 @@ class Xiao114 : public WifiBoard {
     }
 
     void InitIdle() {
+        if (esp_reset_reason() == ESP_RST_DEEPSLEEP)
+            ESP_LOGI(sleep_tag, "Deep sleep -> awake (%s)",
+                     (esp_sleep_get_wakeup_causes() & (1UL << ESP_SLEEP_WAKEUP_EXT1)) ? "automatic"
+                                                                                      : "manual");
         Settings settings("wifi", false);
         ESP_LOGI(sleep_tag, "Boot reset=%d wake=0x%lx sleep_mode=%d", esp_reset_reason(),
                  (unsigned long)esp_sleep_get_wakeup_causes(),

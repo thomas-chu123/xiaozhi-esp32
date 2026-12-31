@@ -30,9 +30,11 @@ int main() {
     assert(policy.Update(start + 60*s, true) == Stage::Dark);
     assert(policy.Update(start + 1800*s - 1, true) == Stage::Dark);
     assert(policy.Update(start + 1800*s, true) == Stage::Light);
-    assert(policy.Remaining(start + 1800*s) == 5400*s);
-    assert(policy.Remaining(start + 1801*s) == 5399*s);
-    assert(policy.Remaining(start + 7200*s) == 0);
+    assert(policy.Remaining(start + 1800*s) == 27000*s);
+    assert(policy.Remaining(start + 1801*s) == 26999*s);
+    assert(policy.Remaining(start + 7200*s) == 21600*s);
+    assert(policy.Remaining(start + 28800*s - 1) == 1);
+    assert(policy.Remaining(start + 28800*s) == 0);
 
     for (int elapsed : {31, 61, 1800}) {
         policy = {};

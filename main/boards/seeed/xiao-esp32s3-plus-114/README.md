@@ -117,9 +117,22 @@ Seeeduino 的序列監控視窗使用 115200 baud。若看到 `D3 stuck low`，�
 | 30 秒 | 背光降至最高 20%，預設表情改為睡眼 | 喚醒詞或任一按鍵 |
 | 60 秒 | 關閉背光並暫停預設臉部動畫 | 喚醒詞或任一按鍵 |
 | 30 分鐘 | 暫停 Wi-Fi，進入淺眠 | 任一按鍵，醒來後重新連線 |
-| 2 小時 | 由淺眠計時器喚醒後轉入深眠 | 短按 USR3（GPIO 11）重新開機 |
+| 8 小時 | 由淺眠計時器喚醒後轉入深眠 | 短按 USR3（GPIO 11）重新開機 |
 
-時間固定。開機時若 Wi-Fi 設定的 sleep_mode 關閉，停用全部階段。若只關閉 deep_sleep，淺眠會持續到按鍵喚醒。實機驗證時應分別測試熄屏後語音喚醒、三鍵淺眠喚醒、Wi-Fi 重連後對話及 USR3 深眠喚醒。
+以上時間從同一次閒置開始累計，淺眠約持續 7 小時 30 分鐘。開機時若 Wi-Fi 設定的 sleep_mode 關閉，停用全部階段。若只關閉 deep_sleep，淺眠會持續到按鍵喚醒。實機驗證時應分別測試熄屏後語音喚醒、三鍵淺眠喚醒、Wi-Fi 重連後對話及 USR3 深眠喚醒。
+
+### 從 Console 判讀待機狀態
+
+篩選 `XiaoSleep`。一般應用程式日誌的括號顯示系統時間 `YYYY-MM-DD HH:MM:SS`，例如 `I (2026-12-31 14:05:09) XiaoSleep: Entering light sleep idle=1800 s`。冷開機尚未校時時，若系統年份早於 2020，會顯示 `unsynced 00:00:05` 之類的時間。收到伺服器時間並看到 `Applied timezone via TZ=UTC-08:00` 後，後續時間為台灣時間（UTC+8）。開機初期和部分 Wi-Fi、藍牙訊息仍可能顯示毫秒數。
+
+校時可能讓時鐘跳動，跨午夜也會回到零點。用 `idle` 看連續閒置秒數，用 `Light sleep returned` 的毫秒數看實際淺眠時長。
+
+- `mode=awake display=dim/off/restore` 分別表示降亮度、熄屏、恢復亮度，CPU 仍醒著。
+- `Preparing light sleep, deep=1 remaining=26999 s` 表示距離自動深眠約剩 7.5 小時。若為 `deep=0`，未啟用深眠計時器，可忽略剩餘秒數。
+- `Entering light sleep` 表示即將呼叫淺眠。睡眠中不會定期輸出。若看到 `Sleep cancelled` 或回傳錯誤，這次未正常進入淺眠。
+- `Light sleep returned ESP_OK` 後，`GPIO=1` 表示按鍵喚醒，優先於計時器。`timer=1 GPIO=0` 表示計時到期，仍閒置且無按鍵時才會看到 `Entering automatic deep sleep`。若接著出現 `Deep sleep skipped`，裝置會恢復運作。
+- `Entering manual deep sleep` 是手動關機。下次開機的 `Deep sleep -> awake` 可確認上次確實進入深眠。USB Serial/JTAG 可能在休眠時中斷，重新連線可能錯過開機訊息。
+
 
 ## 電池狀態
 
